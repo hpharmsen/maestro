@@ -6,10 +6,15 @@ import Observation
     private struct Pane {
         let kind: PaneKind
         let project: Project.ID
-        var state = AttentionState.idle
+        var state = AttentionState.idle {
+            didSet { if state != .waiting { waitingSince = nil } }
+        }
+        /// Order in which the pane started waiting; only the order matters, so a counter beats a clock.
+        var waitingSince: Int?
     }
 
     private var panes: [PaneID: Pane] = [:]
+    private var waitCount = 0
 
     public init() {}
 
@@ -30,6 +35,8 @@ import Observation
         case (_, .busy): panes[event.pane]?.state = .busy
         case (.busy, .waiting):
             panes[event.pane]?.state = .waiting
+            waitCount += 1
+            panes[event.pane]?.waitingSince = waitCount
             return true
         default: break
         }
@@ -52,6 +59,12 @@ import Observation
     /// State of one pane; nil when it is not registered.
     public func state(ofPane pane: PaneID) -> AttentionState? {
         panes[pane]?.state
+    }
+
+    /// The pane of a project that has waited longest; nil when none waits.
+    public func longestWaiting(in project: Project.ID) -> PaneID? {
+        panes.compactMap { id, pane in pane.project == project ? pane.waitingSince.map { ($0, id) } : nil }
+            .min { $0.0 < $1.0 }?.1
     }
 
     /// The first waiting project after the current one in the bar.

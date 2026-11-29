@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// One line from the events file: a pane that became busy or waiting.
+/// A pane that became busy or waiting.
 public struct HookEvent: Equatable, Sendable {
     public let pane: PaneID
     public let state: AttentionState
@@ -10,12 +10,23 @@ public struct HookEvent: Equatable, Sendable {
         self.pane = pane
         self.state = state
     }
+}
 
-    /// Parses '<pane-id> <state>'; nil for anything else.
+/// One line from the events file: a pane state, or the conversation a pane runs.
+public enum HookLine: Equatable, Sendable {
+    case state(HookEvent)
+    case session(pane: PaneID, id: String)
+
+    /// Parses '<pane-id> <state>' or '<pane-id> session <id>'; nil for anything else.
     init?(line: String) {
-        let parts = line.split(whereSeparator: \.isWhitespace)
-        guard parts.count == 2, let state = AttentionState(rawValue: String(parts[1])), state != .idle else { return nil }
-        self.init(pane: PaneID(String(parts[0])), state: state)
+        let parts = line.split(whereSeparator: \.isWhitespace).map(String.init)
+        if parts.count == 3, parts[1] == "session" {
+            self = .session(pane: PaneID(parts[0]), id: parts[2])
+        } else if parts.count == 2, let state = AttentionState(rawValue: parts[1]), state != .idle {
+            self = .state(HookEvent(pane: PaneID(parts[0]), state: state))
+        } else {
+            return nil
+        }
     }
 }
 
@@ -42,8 +53,8 @@ public final class HookEventLog {
         }
     }
 
-    /// Returns the events of all complete lines added since the previous read.
-    public func readNew() -> [HookEvent] {
+    /// Returns the parsed complete lines added since the previous read.
+    public func readNew() -> [HookLine] {
         do {
             let handle = try FileHandle(forReadingFrom: fileURL)
             defer { try? handle.close() }
@@ -63,6 +74,6 @@ public final class HookEventLog {
         // The part after the last newline is an incomplete line; keep it for the next read.
         let lines = pending.split(separator: 0x0A, omittingEmptySubsequences: false)
         pending = Data(lines.last ?? Data())
-        return lines.dropLast().compactMap { HookEvent(line: String(decoding: $0, as: UTF8.self)) }
+        return lines.dropLast().compactMap { HookLine(line: String(decoding: $0, as: UTF8.self)) }
     }
 }

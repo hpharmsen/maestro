@@ -152,7 +152,7 @@ private func command(_ start: LaunchSpec.ClaudeStart) -> String {
 
 @Test func freshConversationHasNeitherContinueNorResume() {
     let fresh = command(.fresh)
-    #expect(fresh == "\(claudeFlags) \(claudeSettings)")
+    #expect(fresh == "exec \(claudeFlags) \(claudeSettings)")
     #expect(!fresh.contains("--continue") && !fresh.contains("--resume"))
 }
 

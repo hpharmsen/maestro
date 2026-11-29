@@ -2,11 +2,24 @@ import Foundation
 
 /// Program, arguments, environment and folder for one pane start.
 public struct LaunchSpec: Equatable, Sendable {
+    /// How a Claude pane starts: its remembered conversation, the last one of the folder, or a fresh one.
+    public enum ClaudeStart: Equatable, Sendable {
+        case resume(String), continueLast, fresh
+    }
+
     /// Resumes the last conversation; without one `--continue` exits with an error, so a fresh session follows.
-    public static let claudeCommand: String = {
+    public static let claudeCommand = claudeCommand(for: .continueLast)
+
+    /// The Claude command for a start; a vanished conversation or a session id that is no UUID gives a fresh one.
+    public static func claudeCommand(for start: ClaudeStart) -> String {
         let flags = "claude --dangerously-skip-permissions", settings = "--settings \"$MAESTRO_SETTINGS\""
-        return "\(flags) --continue \(settings) || exec \(flags) \(settings)"
-    }()
+        let fresh = "\(flags) \(settings)"
+        switch start {
+        case .resume(let id) where UUID(uuidString: id) != nil: return "\(flags) --resume \(id) \(settings) || exec \(fresh)"
+        case .continueLast: return "\(flags) --continue \(settings) || exec \(fresh)"
+        default: return "exec \(fresh)"
+        }
+    }
 
     public let pane = PaneID()
     public let kind: PaneKind
@@ -17,13 +30,13 @@ public struct LaunchSpec: Equatable, Sendable {
     public let directory: String
 
     public init(kind: PaneKind, projectPath: String, eventsPath: String, settingsPath: String,
-                base: [String: String] = ProcessInfo.processInfo.environment) {
+                start: ClaudeStart = .continueLast, base: [String: String] = ProcessInfo.processInfo.environment) {
         let shell = base["SHELL"] ?? "/bin/zsh"
         self.kind = kind
         directory = projectPath
         // Claude runs through an interactive login shell so PATH comes from ~/.zshrc.
         executable = kind == .shell ? shell : "/bin/zsh"
-        args = kind == .shell ? ["-l"] : ["-lic", Self.claudeCommand]
+        args = kind == .shell ? ["-l"] : ["-lic", Self.claudeCommand(for: start)]
         environment = [
             "HOME=\(base["HOME"] ?? NSHomeDirectory())",
             "USER=\(base["USER"] ?? NSUserName())",
