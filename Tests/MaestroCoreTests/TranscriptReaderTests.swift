@@ -465,3 +465,62 @@ private func hugeToolResultLine(bytes: Int) -> String {
     conversation.claude("De rand is rood.")
     #expect(try read(conversation).turns == [turn("maak de knop blauw", "De knop is blauw."), turn("en nu de rand", "De rand is rood.")])
 }
+
+// MARK: - Remembered sessions
+
+private let sessionA = "0b6c7c1e-1111-4a8e-9a55-000000000001", sessionB = "0b6c7c1e-2222-4a8e-9a55-000000000002"
+
+@Test func twoSessionsWithAFileGiveTwoTranscriptsWithTheirOwnTurns() throws {
+    let (reader, folder) = try makeProject()
+    var a = Conversation(hour: 1), b = Conversation(hour: 2), other = Conversation(hour: 3)
+    a.user("vraag van A")
+    a.claude("antwoord van A")
+    b.user("vraag van B")
+    other.user("vraag van een ander gesprek")
+    try write(a.text, to: folder, name: "\(sessionA).jsonl")
+    try write(b.text, to: folder, name: "\(sessionB).jsonl")
+    try write(other.text, to: folder, name: "ander.jsonl")
+    let transcripts = reader.read(projectPath: projectPath, sessions: [sessionA, sessionB])
+    #expect(transcripts.map(\.fileName) == ["\(sessionA).jsonl", "\(sessionB).jsonl"])
+    #expect(transcripts.map(\.turns) == [[turn("vraag van A", "antwoord van A")], [turn("vraag van B", nil)]])
+}
+
+@Test func sessionWithoutFileIsSkipped() throws {
+    let (reader, folder) = try makeProject()
+    var b = Conversation(hour: 2)
+    b.user("vraag van B")
+    try write(b.text, to: folder, name: "\(sessionB).jsonl")
+    let transcripts = reader.read(projectPath: projectPath, sessions: [sessionA, sessionB])
+    #expect(transcripts.map(\.fileName) == ["\(sessionB).jsonl"])
+}
+
+@Test(arguments: ["../\(sessionA)", "geen-uuid", "", "\(sessionA)/../\(sessionA)"])
+func sessionThatIsNoUUIDIsSkipped(session: String) throws {
+    let (reader, folder) = try makeProject()
+    var conversation = Conversation()
+    conversation.user("vraag")
+    try write(conversation.text, to: folder, name: "geen-uuid.jsonl")
+    try write(conversation.text, to: folder, name: "\(sessionA).jsonl")
+    #expect(reader.read(projectPath: projectPath, sessions: [session]).isEmpty)
+}
+
+@Test func sessionFileWithoutRealMessageIsSkipped() throws {
+    let (reader, folder) = try makeProject()
+    var conversation = Conversation()
+    conversation.clearEnvelope()
+    try write(conversation.text, to: folder, name: "\(sessionA).jsonl")
+    #expect(reader.read(projectPath: projectPath, sessions: [sessionA]).isEmpty)
+}
+
+@Test func sessionNamedTwiceIsReadOnce() throws {
+    let (reader, folder) = try makeProject()
+    var conversation = Conversation()
+    conversation.user("vraag")
+    try write(conversation.text, to: folder, name: "\(sessionA).jsonl")
+    #expect(reader.read(projectPath: projectPath, sessions: [sessionA, sessionA]).count == 1)
+}
+
+@Test func noSessionsGiveNoTranscripts() throws {
+    let (reader, _) = try makeProject()
+    #expect(reader.read(projectPath: projectPath, sessions: []).isEmpty)
+}
