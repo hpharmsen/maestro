@@ -178,6 +178,13 @@ import os
         save()
     }
 
+    /// Stores the pane layout of the project.
+    public func setPanes(_ panes: PaneLayout?, for id: Project.ID) {
+        guard let index = index(of: id) else { return }
+        projects[index].panes = panes
+        save()
+    }
+
     /// Removes the project from the app; the folder stays untouched.
     public func remove(_ id: Project.ID) {
         projects.removeAll { $0.id == id }
