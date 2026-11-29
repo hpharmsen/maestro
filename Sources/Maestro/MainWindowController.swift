@@ -49,6 +49,11 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         window.setFrameAutosaveName(Self.autosaveName)
         buildLayout(in: window)
         trackCommandKey()
+        sessions.onPanesChanged = { [weak self] id, focus in
+            guard let self, store.selectedID == id else { return }
+            refresh()
+            if focus?.window != nil { self.window?.makeFirstResponder(focus) }
+        }
         refresh()
         // The project that was in view at the last quit or restart starts again and is shown.
         if let id = store.lastShownID { select(id) }
@@ -160,7 +165,10 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         placeStrip()
         restartLoop()
         let project = store.selectedID.flatMap(store.project)
-        let views = project.map { sessions.panes(of: $0.id) } ?? []
+        // Only the top pane of each column shows until U5 builds the columns.
+        let views = project.map { project in
+            [PaneKind.shell, .claude].compactMap { sessions.panes(of: project.id, kind: $0).first }
+        } ?? []
         for (index, slot) in slots.enumerated() {
             slot.subviews.forEach { $0.removeFromSuperview() }
             guard index < views.count else { continue }
@@ -176,6 +184,9 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         window?.title = project?.name ?? "Maestro"
         window?.makeFirstResponder(views.first { $0.spec.kind == .claude })
     }
+
+    /// Brings the focus and waiting marks of the visible panes up to date; filled in by U5.
+    func updateMarks() {}
 
     // MARK: Actions
 

@@ -99,9 +99,13 @@ import os
     }
 
     private func applyNewEvents() {
-        // The sound plays for every pane that starts waiting, also for the visible project (R15).
-        for case .state(let event) in eventLog?.readNew() ?? [] where tracker.apply(event) {
-            NSSound(named: "Glass")?.play()
+        for line in eventLog?.readNew() ?? [] {
+            switch line {
+            // The sound plays for every pane that starts waiting, also for the visible project (R15).
+            case .state(let event): if tracker.apply(event) { NSSound(named: "Glass")?.play() }
+            case .session(let pane, let id): sessions?.remember(conversation: id, of: pane)
+            }
         }
+        windowController?.updateMarks()
     }
 }
