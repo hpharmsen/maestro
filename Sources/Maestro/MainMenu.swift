@@ -1,4 +1,5 @@
 import AppKit
+import MaestroCore
 
 /// The main menu; every shortcut of the app is a menu item, so it works from inside a terminal pane.
 @MainActor enum MainMenu {
@@ -15,9 +16,23 @@ import AppKit
             item("Plak", #selector(NSText.paste(_:)), "v"),
             item("Selecteer alles", #selector(NSText.selectAll(_:)), "a"),
         ]))
+        // Cmd+Option+arrow moves the focus to the pane in that direction (KTD9).
+        let moves = [("erboven", PaneDirection.up, NSUpArrowFunctionKey), ("eronder", .down, NSDownArrowFunctionKey),
+                     ("links", .left, NSLeftArrowFunctionKey), ("rechts", .right, NSRightArrowFunctionKey)]
+            .map { name, direction, key in
+                let move = item("Pane \(name)", #selector(MainWindowController.moveFocus(_:)),
+                                String(Character(UnicodeScalar(UInt16(key))!)), target: target)
+                move.keyEquivalentModifierMask = [.command, .option]
+                move.representedObject = direction
+                return move
+            }
         menu.addItem(submenu("Beeld", [
             item("Projectstrook", #selector(MainWindowController.toggleStrip(_:)), "i", target: target),
-        ]))
+            .separator(),
+            item("Splits pane", #selector(MainWindowController.splitPane(_:)), "d", target: target),
+            item("Sluit pane", #selector(MainWindowController.closePane(_:)), "w", target: target),
+            .separator(),
+        ] + moves))
         // Cmd+1...0 select tile 1...10, Cmd+Option+1...0 tile 11...20 (R16); hidden but active.
         let tiles = (0..<20).map { index in
             let tile = item("Tile \(index + 1)", #selector(MainWindowController.selectTile(_:)),
