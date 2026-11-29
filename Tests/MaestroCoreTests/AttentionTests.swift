@@ -211,3 +211,62 @@ private let bar = (0..<6).map { _ in UUID() }
     #expect(tracker.apply(HookEvent(pane: pane, state: waiting)) == true)
     #expect(tracker.nextWaiting(in: [UUID(), project, UUID()], after: project) == nil)
 }
+
+/// Puts a registered pane on waiting through busy, the only way the tracker accepts.
+@MainActor private func wait(_ tracker: AttentionTracker, _ pane: PaneID) {
+    tracker.apply(HookEvent(pane: pane, state: busy))
+    tracker.apply(HookEvent(pane: pane, state: waiting))
+}
+
+@MainActor @Test func firstPaneToWaitIsTheLongestWaiting() {
+    let (tracker, first, project) = makeTracker(), second = PaneID()
+    tracker.register(second, kind: .claude, project: project)
+    wait(tracker, first)
+    wait(tracker, second)
+    #expect(tracker.longestWaiting(in: project) == first)
+    tracker.apply(HookEvent(pane: first, state: busy))
+    #expect(tracker.longestWaiting(in: project) == second)
+}
+
+@MainActor @Test func repeatedWaitingKeepsTheOriginalMoment() {
+    let (tracker, first, project) = makeTracker(), second = PaneID()
+    tracker.register(second, kind: .claude, project: project)
+    wait(tracker, first)
+    wait(tracker, second)
+    tracker.apply(HookEvent(pane: first, state: waiting))
+    #expect(tracker.longestWaiting(in: project) == first)
+}
+
+@MainActor @Test func projectWithoutWaitingPaneHasNoLongestWaiting() {
+    let (tracker, pane, project) = makeTracker()
+    #expect(tracker.longestWaiting(in: project) == nil)
+    tracker.apply(HookEvent(pane: pane, state: busy))
+    #expect(tracker.longestWaiting(in: project) == nil)
+    #expect(tracker.longestWaiting(in: UUID()) == nil)
+}
+
+@MainActor @Test func unregisteredPaneIsNotTheLongestWaiting() {
+    let (tracker, first, project) = makeTracker(), second = PaneID()
+    tracker.register(second, kind: .claude, project: project)
+    wait(tracker, first)
+    wait(tracker, second)
+    tracker.unregister(first)
+    #expect(tracker.longestWaiting(in: project) == second)
+    tracker.unregister(second)
+    #expect(tracker.longestWaiting(in: project) == nil)
+}
+
+@MainActor @Test func waitingPaneOfOtherProjectDoesNotCount() {
+    let (tracker, pane, project) = makeTracker(), other = PaneID(), otherProject = UUID()
+    tracker.register(other, kind: .claude, project: otherProject)
+    wait(tracker, other)
+    wait(tracker, pane)
+    #expect(tracker.longestWaiting(in: project) == pane)
+}
+
+@MainActor @Test func leaveClearsTheLongestWaiting() {
+    let (tracker, pane, project) = makeTracker()
+    wait(tracker, pane)
+    tracker.leave(project)
+    #expect(tracker.longestWaiting(in: project) == nil)
+}
