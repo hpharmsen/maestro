@@ -1,15 +1,28 @@
 import Foundation
 import os
 
-/// What a summary was made from: the conversation file, its last real message and the commit of HEAD.
+/// What a summary was made from: per conversation its file and last real message, newest first, and the commit of HEAD.
+/// A fingerprint of the old format, with one conversation in loose fields, decodes without conversations and so never matches.
 public struct SummaryFingerprint: Codable, Equatable, Sendable {
-    public var conversationFile: String?
-    public var lastMessageUUID: String?
+    /// A conversation file and the uuid of its last real message.
+    public struct Conversation: Codable, Equatable, Sendable {
+        public var file: String?
+        public var lastMessageUUID: String?
+
+        public init(file: String?, lastMessageUUID: String?) {
+            self.file = file
+            self.lastMessageUUID = lastMessageUUID
+        }
+    }
+
+    public var conversations: [Conversation]?
     public var headCommit: String?
 
-    public init(conversationFile: String? = nil, lastMessageUUID: String? = nil, headCommit: String? = nil) {
-        self.conversationFile = conversationFile
-        self.lastMessageUUID = lastMessageUUID
+    /// The last real message of the newest conversation.
+    public var lastMessageUUID: String? { conversations?.first?.lastMessageUUID }
+
+    public init(conversations: [Conversation]? = nil, headCommit: String? = nil) {
+        self.conversations = conversations
         self.headCommit = headCommit
     }
 }

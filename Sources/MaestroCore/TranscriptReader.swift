@@ -154,12 +154,7 @@ public struct TranscriptReader: Sendable {
 
     /// The last turns of the last conversation of a project; empty when there is none.
     public func read(projectPath: String) -> Transcript {
-        // Claude Code names the folder after the real path, so symlinks are resolved when the folder exists.
-        let realPath = realpath(projectPath, nil).map { pointer in
-            defer { free(pointer) }
-            return String(cString: pointer)
-        } ?? projectPath
-        let folder = root.appendingPathComponent(Self.folderName(for: realPath))
+        let folder = folder(for: projectPath)
         var bytesRead = 0
         var candidates: [(file: URL, timestamp: String?)] = []
         for file in newestFirst(in: folder) where candidates.count < Self.maxCandidates {
@@ -173,6 +168,30 @@ public struct TranscriptReader: Sendable {
             return Transcript(turns: [], awaySummary: nil, fileName: nil, lastMessageUUID: nil, lastMessageTimestamp: nil,
                               bytesRead: bytesRead)
         }
+        return transcript(of: file, bytesRead: bytesRead)
+    }
+
+    /// The last turns of each session's conversation `<id>.jsonl`, in the given order; an id that is no UUID,
+    /// a missing file and a file without a real message are skipped, a repeated id is read once.
+    public func read(projectPath: String, sessions: [String]) -> [Transcript] {
+        let folder = folder(for: projectPath)
+        var seen = Set<String>()
+        return sessions.filter { UUID(uuidString: $0) != nil && seen.insert($0).inserted }
+            .map { transcript(of: folder.appendingPathComponent("\($0).\(Format.fileExtension)"), bytesRead: 0) }
+            .filter { !$0.isEmpty }
+    }
+
+    /// The conversation folder of a project; Claude Code names it after the real path, so symlinks are resolved when it exists.
+    private func folder(for projectPath: String) -> URL {
+        let realPath = realpath(projectPath, nil).map { pointer in
+            defer { free(pointer) }
+            return String(cString: pointer)
+        } ?? projectPath
+        return root.appendingPathComponent(Self.folderName(for: realPath))
+    }
+
+    /// The last turns of one file, counting the bytes read before it.
+    private func transcript(of file: URL, bytesRead: Int) -> Transcript {
         let scan = scan(file, maxTurns: Self.maxTurns)
         return Transcript(turns: scan.turns.reversed(), awaySummary: scan.awaySummary, fileName: file.lastPathComponent,
                           lastMessageUUID: scan.uuid, lastMessageTimestamp: scan.timestamp, bytesRead: bytesRead + scan.bytesRead)

@@ -52,16 +52,16 @@ private func makeLog() throws -> (HookEventLog, URL) {
 @Test func busyLineYieldsBusyEvent() throws {
     let (log, url) = try makeLog()
     try append("p1 busy\n", to: url)
-    #expect(log.readNew() == [HookEvent(pane: PaneID("p1"), state: .busy)])
+    #expect(log.readNew() == [.state(HookEvent(pane: PaneID("p1"), state: .busy))])
 }
 
 @Test func severalLinesInOneReadYieldEventsInOrder() throws {
     let (log, url) = try makeLog()
     try append("p1 busy\np2 waiting\np1 waiting\n", to: url)
     #expect(log.readNew() == [
-        HookEvent(pane: PaneID("p1"), state: .busy),
-        HookEvent(pane: PaneID("p2"), state: .waiting),
-        HookEvent(pane: PaneID("p1"), state: .waiting),
+        .state(HookEvent(pane: PaneID("p1"), state: .busy)),
+        .state(HookEvent(pane: PaneID("p2"), state: .waiting)),
+        .state(HookEvent(pane: PaneID("p1"), state: .waiting)),
     ])
 }
 
@@ -70,7 +70,7 @@ private func makeLog() throws -> (HookEventLog, URL) {
     try append("p1 busy\n", to: url)
     _ = log.readNew()
     try append("p1 waiting\n", to: url)
-    #expect(log.readNew() == [HookEvent(pane: PaneID("p1"), state: .waiting)])
+    #expect(log.readNew() == [.state(HookEvent(pane: PaneID("p1"), state: .waiting))])
     #expect(log.readNew().isEmpty)
 }
 
@@ -79,7 +79,7 @@ private func makeLog() throws -> (HookEventLog, URL) {
     try append("p1 bu", to: url)
     #expect(log.readNew().isEmpty)
     try append("sy\n", to: url)
-    #expect(log.readNew() == [HookEvent(pane: PaneID("p1"), state: .busy)])
+    #expect(log.readNew() == [.state(HookEvent(pane: PaneID("p1"), state: .busy))])
 }
 
 @Test func linesAddedAfterTruncationAreRead() throws {
@@ -88,7 +88,7 @@ private func makeLog() throws -> (HookEventLog, URL) {
     _ = log.readNew()
     try Data().write(to: url)
     try append("p2 busy\n", to: url)
-    #expect(log.readNew() == [HookEvent(pane: PaneID("p2"), state: .busy)])
+    #expect(log.readNew() == [.state(HookEvent(pane: PaneID("p2"), state: .busy))])
 }
 
 @Test func truncationDropsIncompleteLine() throws {
@@ -97,28 +97,28 @@ private func makeLog() throws -> (HookEventLog, URL) {
     _ = log.readNew()
     try Data().write(to: url)
     try append("p2 busy\n", to: url)
-    #expect(log.readNew() == [HookEvent(pane: PaneID("p2"), state: .busy)])
+    #expect(log.readNew() == [.state(HookEvent(pane: PaneID("p2"), state: .busy))])
 }
 
 @Test func unknownStateEmptyLineAndLineWithoutSpaceAreIgnored() throws {
     let (log, url) = try makeLog()
     try append("p1 sleeping\n\nnospace\np1 idle\np1 busy extra\n   \np2 busy\n", to: url)
-    #expect(log.readNew() == [HookEvent(pane: PaneID("p2"), state: .busy)])
+    #expect(log.readNew() == [.state(HookEvent(pane: PaneID("p2"), state: .busy))])
 }
 
 @Test func crlfLineEndingIsAccepted() throws {
     let (log, url) = try makeLog()
     try append("p1 busy\r\np1 waiting\r\n", to: url)
     #expect(log.readNew() == [
-        HookEvent(pane: PaneID("p1"), state: .busy),
-        HookEvent(pane: PaneID("p1"), state: .waiting),
+        .state(HookEvent(pane: PaneID("p1"), state: .busy)),
+        .state(HookEvent(pane: PaneID("p1"), state: .waiting)),
     ])
 }
 
 @Test func surroundingWhitespaceIsIgnored() throws {
     let (log, url) = try makeLog()
     try append("  p1 waiting \t\n", to: url)
-    #expect(log.readNew() == [HookEvent(pane: PaneID("p1"), state: .waiting)])
+    #expect(log.readNew() == [.state(HookEvent(pane: PaneID("p1"), state: .waiting))])
 }
 
 @Test func invalidUTF8LineIsIgnored() throws {
@@ -127,5 +127,18 @@ private func makeLog() throws -> (HookEventLog, URL) {
     try handle.write(contentsOf: Data([0xFF, 0xFE, 0x0A]))
     try handle.close()
     try append("p1 busy\n", to: url)
-    #expect(log.readNew() == [HookEvent(pane: PaneID("p1"), state: .busy)])
+    #expect(log.readNew() == [.state(HookEvent(pane: PaneID("p1"), state: .busy))])
+}
+
+@Test func sessionLineYieldsConversationAndStateLinesStillYieldStates() throws {
+    let (log, url) = try makeLog()
+    let id = UUID().uuidString.lowercased()
+    try append("p1 session \(id)\np1 busy\n", to: url)
+    #expect(log.readNew() == [.session(pane: PaneID("p1"), id: id), .state(HookEvent(pane: PaneID("p1"), state: .busy))])
+}
+
+@Test func sessionLineWithoutIDOrWithExtraWordIsIgnored() throws {
+    let (log, url) = try makeLog()
+    try append("p1 session\np1 session a b\nsession\np2 busy\n", to: url)
+    #expect(log.readNew() == [.state(HookEvent(pane: PaneID("p2"), state: .busy))])
 }

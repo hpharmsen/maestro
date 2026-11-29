@@ -26,6 +26,17 @@ final class TerminalPaneView: LocalProcessTerminalView {
     var reportsDirectory = false
     /// The shell of the same project; a clicked script lands on its prompt.
     weak var shellPane: TerminalPaneView?
+    /// Called when the pane gains or loses the focus.
+    var onFocusChange: (() -> Void)?
+
+    // SwiftTerm's becomeFirstResponder and resignFirstResponder cannot be overridden; both set hasFocus.
+    override var hasFocus: Bool {
+        get { super.hasFocus }
+        set {
+            super.hasFocus = newValue
+            onFocusChange?()
+        }
+    }
 
     init(spec: LaunchSpec) {
         self.spec = spec

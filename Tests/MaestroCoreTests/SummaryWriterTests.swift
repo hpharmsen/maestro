@@ -69,8 +69,9 @@ private struct Fixture {
     let stub = RunStub()
     let writer: SummaryWriter
 
-    /// With `repo` the project folder is a repository with one commit; with `conversation` it has one turn.
-    init(repo: Bool = true, conversation: Bool = true) async throws {
+    /// With `repo` the project folder is a repository with one commit; with `conversation` it has one turn;
+    /// `sessions` are the conversations its Claude panes remember, top first.
+    init(repo: Bool = true, conversation: Bool = true, sessions: [String]? = nil) async throws {
         // Claude Code names the conversation folder after the real path, and the temp folder is a symlink.
         let root = URL(fileURLWithPath: try #require(realpath(try makeTempDir().path, nil).map { pointer in
             defer { free(pointer) }
@@ -83,7 +84,15 @@ private struct Fixture {
         for url in [folder, conversations] {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
-        project = Project(name: "Voorbeeld", path: folder.path, color: "#336699")
+        let panes = sessions.map { sessions in
+            var layout = PaneLayout()
+            for (index, session) in sessions.enumerated() {
+                if index > 0 { layout.add(after: index - 1, in: .claude) }
+                layout.setConversation(session, at: PaneRef(kind: .claude, index: index))
+            }
+            return layout
+        }
+        project = Project(name: "Voorbeeld", path: folder.path, color: "#336699", panes: panes)
         writer = SummaryWriter(supportFolder: support, claudePath: claude, run: stub.run,
                                transcripts: TranscriptReader(root: transcripts))
         if repo {
@@ -162,8 +171,7 @@ private struct Fixture {
     #expect(outcome == .updated(stored))
     #expect(fixture.stub.claudeCalls.count == 1)
     #expect(stored.text == goodText)
-    #expect(stored.fingerprint.conversationFile == "a.jsonl")
-    #expect(stored.fingerprint.lastMessageUUID == "id-2")
+    #expect(stored.fingerprint.conversations == [SummaryFingerprint.Conversation(file: "a.jsonl", lastMessageUUID: "id-2")])
     #expect(stored.fingerprint.headCommit == (try await fixture.git("rev-parse", "HEAD")).trimmingCharacters(in: .whitespacesAndNewlines))
 }
 
@@ -252,8 +260,7 @@ private struct Fixture {
     #expect(fixture.stub.claudeCalls.count == 1)
     #expect(fixture.input.contains("maak de knop blauw"))
     #expect(!fixture.input.contains("HP:"))
-    #expect(summary.fingerprint.conversationFile == nil)
-    #expect(summary.fingerprint.lastMessageUUID == nil)
+    #expect(summary.fingerprint.conversations == [])
     #expect(summary.fingerprint.headCommit != nil)
 }
 
@@ -397,4 +404,106 @@ private func missingFixedPathAndSilentShellGiveNoPath(answer: Result<String, Sub
     stub.answer = answer
     #expect(await SummaryWriter.claudePath(run: stub.run, fixedPath: missing) == nil)
     #expect(stub.calls.count == 1)
+}
+
+// MARK: - The conversations of the panes
+
+private let sessionA = "0b6c7c1e-1111-4a8e-9a55-000000000001", sessionB = "0b6c7c1e-2222-4a8e-9a55-000000000002"
+
+/// A fixture whose panes remember A and B: A spoke at minutes 3 and 4, B, the newest, at 5 and 6.
+private func twoConversations() async throws -> Fixture {
+    let fixture = try await Fixture(sessions: [sessionA, sessionB])
+    try fixture.say(user(3, "vraag van A") + reply(4, "antwoord van A"), file: "\(sessionA).jsonl")
+    try fixture.say(user(5, "vraag van B") + reply(6, "antwoord van B"), file: "\(sessionB).jsonl")
+    return fixture
+}
+
+private func mark(_ file: String, _ uuid: String) -> SummaryFingerprint.Conversation {
+    SummaryFingerprint.Conversation(file: file, lastMessageUUID: uuid)
+}
+
+@Test func projectWithoutPanesUsesTheLatestConversationOfTheFolder() async throws {
+    let fixture = try await Fixture()
+    try fixture.say(user(3, "vraag van A"), file: "\(sessionA).jsonl")
+    _ = await fixture.update()
+    #expect(fixture.input.contains("## Laatste gesprek"))
+    #expect(fixture.input.contains("vraag van A"))
+    #expect(!fixture.input.contains("HP: maak de knop blauw"))
+    #expect(fixture.stored?.fingerprint.conversations == [mark("\(sessionA).jsonl", "id-3")])
+}
+
+@Test func rememberedConversationsWithoutFileFallBackToTheLatestOfTheFolder() async throws {
+    let fixture = try await Fixture(sessions: [sessionA, sessionB])
+    _ = await fixture.update()
+    #expect(fixture.input.contains("## Laatste gesprek\n\nHP: maak de knop blauw"))
+    #expect(fixture.stored?.fingerprint.conversations == [mark("a.jsonl", "id-2")])
+}
+
+@Test func oneRememberedConversationGivesTheInputAsBefore() async throws {
+    let fixture = try await Fixture(sessions: [sessionA])
+    try fixture.say(user(3, "vraag van A") + system(4, subtype: "away_summary", content: "Tussenstand van A."),
+                    file: "\(sessionA).jsonl")
+    _ = await fixture.update()
+    #expect(fixture.input.contains("## Laatste gesprek\n\nHP: vraag van A\n"))
+    #expect(fixture.input.contains("## Tussenstand van Claude\n\nTussenstand van A.\n"))
+    #expect(!fixture.input.contains("HP: maak de knop blauw"))
+    #expect(!fixture.input.contains("Gesprek 1"))
+}
+
+@Test func twoConversationsGetTwoHeadingsTheNewestFirst() async throws {
+    let fixture = try await twoConversations()
+    _ = await fixture.update()
+    let input = fixture.input
+    let newest = try #require(input.range(of: "## Gesprek 1 van 2\n\nHP: vraag van B\nClaude: antwoord van B\n"))
+    let older = try #require(input.range(of: "## Gesprek 2 van 2\n\nHP: vraag van A\nClaude: antwoord van A\n"))
+    #expect(newest.lowerBound < older.lowerBound)
+    #expect(!input.contains("## Laatste gesprek"))
+    #expect(!input.contains("HP: maak de knop blauw"))
+    #expect(fixture.stored?.fingerprint.conversations == [mark("\(sessionB).jsonl", "id-6"), mark("\(sessionA).jsonl", "id-4")])
+}
+
+@Test func secondUpdateOfTwoConversationsWithoutNewsMakesNoCall() async throws {
+    let fixture = try await twoConversations()
+    try await fixture.expectUnchanged(since: fixture.firstSummary())
+}
+
+@Test func newMessageInOneOfTwoConversationsLeadsToANewCall() async throws {
+    let fixture = try await twoConversations()
+    _ = try await fixture.firstSummary()
+    try fixture.say(user(7, "nog een vraag van A"), file: "\(sessionA).jsonl")
+    guard case .updated(let summary) = await fixture.update() else {
+        Issue.record("no summary")
+        return
+    }
+    #expect(fixture.stub.claudeCalls.count == 2)
+    #expect(summary.fingerprint.conversations == [mark("\(sessionA).jsonl", "id-7"), mark("\(sessionB).jsonl", "id-6")])
+    #expect(fixture.input.contains("## Gesprek 1 van 2\n\nHP: vraag van A"))
+}
+
+@Test func summaryInTheOldFormatLeadsToOneNewCall() async throws {
+    let fixture = try await Fixture()
+    let url = ProjectSummary.fileURL(for: fixture.project.id, in: fixture.support)
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let head = (try await fixture.git("rev-parse", "HEAD")).trimmingCharacters(in: .whitespacesAndNewlines)
+    let old = "{\"text\":\"Oud\",\"date\":0,\"fingerprint\":{\"conversationFile\":\"a.jsonl\",\"lastMessageUUID\":\"id-2\",\"headCommit\":\"\(head)\"}}"
+    try Data(old.utf8).write(to: url)
+    #expect(fixture.stored?.text == "Oud")
+    guard case .updated = await fixture.update() else {
+        Issue.record("no summary")
+        return
+    }
+    #expect(fixture.stub.claudeCalls.count == 1)
+}
+
+@Test func awaySummaryDropsOnlyInTheConversationWithACommitAfterItsLastMessage() async throws {
+    let fixture = try await Fixture(sessions: [sessionA, sessionB])
+    try fixture.say(user(3, "vraag van A") + system(4, subtype: "away_summary", content: "Tussenstand van A."),
+                    file: "\(sessionA).jsonl")
+    try fixture.say(user(30, "vraag van B") + system(31, subtype: "away_summary", content: "Tussenstand van B."),
+                    file: "\(sessionB).jsonl")
+    try await fixture.commit("rand.css", subject: "maak de rand rood", date: "2026-01-01T10:10:00Z")
+    _ = await fixture.update()
+    #expect(!fixture.input.contains("Tussenstand van A."))
+    #expect(fixture.input.contains("Tussenstand van B."))
+    #expect(fixture.input.contains("vraag van A"))
 }

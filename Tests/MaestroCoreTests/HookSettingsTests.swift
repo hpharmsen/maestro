@@ -29,8 +29,13 @@ private func command(for event: String) throws -> String {
     #expect(Array(root.keys) == ["hooks"])
 }
 
-@Test func settingsHoldExactlyTheSixHookEvents() throws {
-    #expect(Set(try generatedHooks().keys) == Set(expectedHooks.map(\.event)))
+@Test func settingsHoldExactlyTheSevenHookEvents() throws {
+    #expect(Set(try generatedHooks().keys) == Set(expectedHooks.map(\.event) + ["SessionStart"]))
+}
+
+@Test func sessionStartHasNoMatcher() throws {
+    let entry = try #require(try generatedHooks()["SessionStart"]?.first)
+    #expect(Set(entry.keys) == ["hooks"])
 }
 
 @Test func everyEventHasOneEntryWithOneCommandHook() throws {
@@ -72,6 +77,28 @@ private func runHook(_ event: String, pane: PaneID, events: URL, payload: String
     #expect(process.terminationStatus == 0)
 }
 
+/// Feeds the state lines read since the last call to the tracker; one result per state line.
+@MainActor private func applyNew(_ log: HookEventLog, to tracker: AttentionTracker) -> [Bool] {
+    log.readNew().compactMap { if case .state(let event) = $0 { tracker.apply(event) } else { nil } }
+}
+
+@Test func sessionStartReportsTheConversationOfThePane() throws {
+    let log = HookEventLog(fileURL: try makeTempDir().appendingPathComponent("dir with space/events"))
+    log.reset()
+    let pane = PaneID(), id = UUID().uuidString.lowercased()
+    try runHook("SessionStart", pane: pane, events: log.fileURL, payload: #"{"session_id": "\#(id)", "source": "startup"}"#)
+    try runHook("SessionStart", pane: pane, events: log.fileURL, payload: #"{"source":"clear","session_id":"\#(id)"}"#)
+    #expect(log.readNew() == [.session(pane: pane, id: id), .session(pane: pane, id: id)])
+}
+
+@Test func sessionStartWithoutSessionIDWritesNothing() throws {
+    let log = HookEventLog(fileURL: try makeTempDir().appendingPathComponent("events"))
+    log.reset()
+    try runHook("SessionStart", pane: PaneID(), events: log.fileURL, payload: #"{"source": "startup"}"#)
+    try runHook("SessionStart", pane: PaneID(), events: log.fileURL)
+    #expect(try Data(contentsOf: log.fileURL).isEmpty)
+}
+
 @MainActor @Test func stopWithRunningBackgroundTaskKeepsThePaneBusy() throws {
     let log = HookEventLog(fileURL: try makeTempDir().appendingPathComponent("events"))
     log.reset()
@@ -82,12 +109,12 @@ private func runHook(_ event: String, pane: PaneID, events: URL, payload: String
     // Payloads as Claude Code 2.1.319 sends them; a quoted lookalike in the message must not count.
     let running = #"{"hook_event_name":"Stop","background_tasks":[{"id":"b1","type":"shell","status":"running"}]}"#
     try runHook("Stop", pane: pane, events: log.fileURL, payload: running)
-    #expect(log.readNew().map { tracker.apply($0) } == [false])
+    #expect(applyNew(log, to: tracker) == [false])
     #expect(tracker.state(of: project) == .busy)
 
     let done = #"{"hook_event_name":"Stop","last_assistant_message":"\"status\":\"running\"","background_tasks":[]}"#
     try runHook("Stop", pane: pane, events: log.fileURL, payload: done)
-    #expect(log.readNew().map { tracker.apply($0) } == [true])
+    #expect(applyNew(log, to: tracker) == [true])
     #expect(tracker.state(of: project) == .waiting)
 }
 
@@ -98,10 +125,10 @@ private func runHook(_ event: String, pane: PaneID, events: URL, payload: String
     tracker.register(pane, kind: .claude, project: project)
 
     try runHook("UserPromptSubmit", pane: pane, events: log.fileURL)
-    #expect(log.readNew().map { tracker.apply($0) } == [false])
+    #expect(applyNew(log, to: tracker) == [false])
     #expect(tracker.state(of: project) == .busy)
 
     try runHook("Stop", pane: pane, events: log.fileURL)
-    #expect(log.readNew().map { tracker.apply($0) } == [true])
+    #expect(applyNew(log, to: tracker) == [true])
     #expect(tracker.state(of: project) == .waiting)
 }

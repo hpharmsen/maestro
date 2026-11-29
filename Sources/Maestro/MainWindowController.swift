@@ -3,10 +3,11 @@ import MaestroCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The window: tiles bar on top, the project strip below it, then the two panes of the selected project.
+/// The window: tiles bar on top, the project strip below it, then the two columns of panes of the selected project.
 /// Also handles every user action.
 final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private static let autosaveName = "MainWindow"
+    private static let minPaneHeight: CGFloat = 80
 
     private let store: ProjectStore
     private let tracker: AttentionTracker
@@ -14,8 +15,12 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private let icons: IconStore
     private let info: ProjectInfoStore
     private let commandKey = CommandKeyState()
+    /// The outer split with the shell column and the Claude column; each column is a split of its panes (KTD7).
     private let splitView = NSSplitView()
-    private let slots = [NSView(), NSView()]
+    private let columns = [NSSplitView(), NSSplitView()]
+    private static let kinds = [PaneKind.shell, .claude]
+    /// Per project the slot that last had the focus, in memory only (KTD11).
+    private var lastFocus: [Project.ID: PaneRef] = [:]
     private let hint = NSTextField(labelWithString: "Kies een project in de balk, of zoek er een met Cmd+P.")
     private var strip = NSView()
     /// The split starts below the strip or below the bar; exactly one of the two is active (KTD1).
@@ -49,6 +54,11 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         window.setFrameAutosaveName(Self.autosaveName)
         buildLayout(in: window)
         trackCommandKey()
+        sessions.onPanesChanged = { [weak self] id, focus in
+            guard let self else { return }
+            lastFocus[id] = focus.flatMap(sessions.locate)?.ref
+            if store.selectedID == id { refresh(focus: focus) }
+        }
         refresh()
         // The project that was in view at the last quit or restart starts again and is shown.
         if let id = store.lastShownID { select(id) }
@@ -68,7 +78,12 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         splitView.isVertical = true
         splitView.dividerStyle = .thin
         splitView.delegate = self
-        slots.forEach(splitView.addArrangedSubview)
+        for column in columns {
+            column.isVertical = false
+            column.dividerStyle = .thin
+            column.delegate = self
+            splitView.addArrangedSubview(column)
+        }
         hint.textColor = .secondaryLabelColor
         guard let content = window.contentView else { return }
         for view in [bar, strip, splitView, hint] {
@@ -103,12 +118,34 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         return saved > 0 ? saved : 1.0 / 3
     }
 
-    /// Saves the divider of the selected project, only when HP drags it; AppKit names the divider
-    /// on layout passes too, and at launch those left the Claude pane 0 px wide.
+    /// Saves a divider of the selected project, only when HP drags it; AppKit names the divider
+    /// on layout passes too, and at launch those left a pane 0 px wide. The outer divider goes to the user
+    /// defaults, the dividers of a column to its shares in the layout (KTD7).
     func splitViewDidResizeSubviews(_ notification: Notification) {
         guard NSApp.currentEvent?.type == .leftMouseDragged, let id = store.selectedID,
-              splitView.bounds.width > 0 else { return }
-        UserDefaults.standard.set(slots[0].frame.width / splitView.bounds.width, forKey: Self.dividerKey(id))
+              let split = notification.object as? NSSplitView else { return }
+        if split === splitView {
+            guard splitView.bounds.width > 0 else { return }
+            UserDefaults.standard.set(columns[0].frame.width / splitView.bounds.width, forKey: Self.dividerKey(id))
+        } else if let index = columns.firstIndex(of: split) {
+            var layout = sessions.layout(of: id)
+            let heights = split.arrangedSubviews.map { Double($0.frame.height) }
+            let total = heights.reduce(0, +)
+            // Resizing the window or dragging the outer divider keeps the shares up to pixel rounding;
+            // only a pane that moved a point or more is a divider HP drags.
+            guard zip(heights, layout.slots(Self.kinds[index])).contains(where: { abs($0 - $1.share * total) >= 1 }),
+                  layout.setShares(heights, in: Self.kinds[index]) else { return }
+            store.setPanes(layout, for: id)
+        }
+    }
+
+    /// A pane in a column keeps a minimum height while HP drags a divider; the outer split is free as before.
+    func splitView(_ split: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
+        split === splitView ? proposed : proposed + Self.minPaneHeight
+    }
+
+    func splitView(_ split: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
+        split === splitView ? proposed : proposed - Self.minPaneHeight
     }
 
     /// Follows Cmd with a local monitor, which also sees the key when a terminal pane has the focus (KTD14).
@@ -154,27 +191,82 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         }
     }
 
-    /// Puts the panes of the selected project in the split, or shows the hint.
-    private func refresh() {
+    /// Puts the panes of the selected project in the split, or shows the hint, then gives the focus to the
+    /// requested pane, else to the pane that had it last, else to the top Claude pane.
+    private func refresh(focus requested: TerminalPaneView? = nil) {
         // The strip first, so the panes are placed in a split that already has its final height (KTD4).
         placeStrip()
         restartLoop()
         let project = store.selectedID.flatMap(store.project)
-        let views = project.map { sessions.panes(of: $0.id) } ?? []
-        for (index, slot) in slots.enumerated() {
-            slot.subviews.forEach { $0.removeFromSuperview() }
-            guard index < views.count else { continue }
-            views[index].frame = slot.bounds
-            views[index].autoresizingMask = [.width, .height]
-            slot.addSubview(views[index])
-        }
-        splitView.isHidden = views.isEmpty
-        hint.isHidden = !views.isEmpty
-        if let project, !views.isEmpty {
-            splitView.setPosition(splitView.bounds.width * dividerFraction(of: project.id), ofDividerAt: 0)
-        }
+        placePanes(of: project?.id)
         window?.title = project?.name ?? "Maestro"
-        window?.makeFirstResponder(views.first { $0.spec.kind == .claude })
+        guard let id = project?.id else { return }
+        let remembered = lastFocus[id].flatMap { ref in sessions.panes(of: id, kind: ref.kind).dropFirst(ref.index).first }
+        let panes = sessions.panes(of: id)
+        window?.makeFirstResponder([requested, remembered].compactMap { $0 }.first(where: panes.contains)
+            ?? sessions.panes(of: id, kind: .claude).first)
+        updateMarks()
+    }
+
+    /// Puts every pane of the project in a container in its column, with the dividers at the shares of the layout.
+    private func placePanes(of id: Project.ID?) {
+        let layout = id.map(sessions.layout) ?? PaneLayout()
+        let views = Self.kinds.map { kind in id.map { sessions.panes(of: $0, kind: kind) } ?? [] }
+        for (column, panes) in zip(columns, views) {
+            column.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            for pane in panes {
+                pane.onFocusChange = { [weak self] in
+                    // AppKit sets the first responder only after the pane took the focus.
+                    DispatchQueue.main.async { self?.focusChanged() }
+                }
+                column.addArrangedSubview(PaneContainerView(pane: pane, target: self))
+            }
+        }
+        let isEmpty = views.allSatisfy(\.isEmpty)
+        splitView.isHidden = isEmpty
+        hint.isHidden = !isEmpty
+        guard let id, !isEmpty else { return }
+        splitView.setPosition(splitView.bounds.width * dividerFraction(of: id), ofDividerAt: 0)
+        for (column, kind) in zip(columns, Self.kinds) {
+            column.adjustSubviews()
+            let slots = layout.slots(kind)
+            let height = column.bounds.height - column.dividerThickness * CGFloat(slots.count - 1)
+            var top: CGFloat = 0
+            for (index, slot) in slots.dropLast().enumerated() {
+                top += slot.share * height
+                column.setPosition(top + CGFloat(index) * column.dividerThickness, ofDividerAt: index)
+            }
+        }
+    }
+
+    /// The containers of the visible panes.
+    private var containers: [PaneContainerView] {
+        columns.flatMap(\.arrangedSubviews).compactMap { $0 as? PaneContainerView }
+    }
+
+    /// The pane with the focus; nil while a sheet covers the window.
+    private var focusedPane: TerminalPaneView? {
+        window?.attachedSheet == nil ? window?.firstResponder as? TerminalPaneView : nil
+    }
+
+    /// Remembers the slot with the focus for its project and redraws the marks.
+    private func focusChanged() {
+        if let pane = window?.firstResponder as? TerminalPaneView, case let (id, ref)? = sessions.locate(pane) {
+            lastFocus[id] = ref
+        }
+        updateMarks()
+    }
+
+    /// Brings the focus and waiting marks and the buttons of the visible panes up to date.
+    func updateMarks() {
+        guard let id = store.selectedID else { return }
+        let focused = window?.firstResponder as? TerminalPaneView
+        for container in containers {
+            let count = sessions.panes(of: id, kind: container.pane.spec.kind).count
+            container.mark(focused: container.pane === focused,
+                           waiting: tracker.state(ofPane: container.pane.spec.pane) == .waiting,
+                           canAdd: count < PaneLayout.maxSlots, canClose: count > 1)
+        }
     }
 
     // MARK: Actions
@@ -293,6 +385,31 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         icons.search(project.id)
     }
 
+    /// Adds a pane below the pane of a clicked + button, or below the pane with the focus (Cmd+D); at three nothing happens.
+    @objc func splitPane(_ sender: Any?) {
+        if let pane = pane(for: sender) { sessions.addPane(below: pane) }
+    }
+
+    /// Closes the pane of a clicked x button, or the pane with the focus (Cmd+W); the last of a column stays.
+    @objc func closePane(_ sender: Any?) {
+        if let pane = pane(for: sender) { sessions.closePane(pane) }
+    }
+
+    /// Moves the focus to the neighbouring pane in the direction of the menu item (Cmd+Option+arrow).
+    @objc func moveFocus(_ sender: NSMenuItem) {
+        guard let direction = sender.representedObject as? PaneDirection, let pane = focusedPane,
+              case let (id, ref)? = sessions.locate(pane),
+              let next = sessions.layout(of: id).neighbour(of: ref, direction) else { return }
+        window?.makeFirstResponder(sessions.panes(of: id, kind: next.kind).dropFirst(next.index).first)
+    }
+
+    /// The pane an action is for: the pane of the clicked container button, else the pane with the focus.
+    private func pane(for sender: Any?) -> TerminalPaneView? {
+        let container = (sender as? NSView).flatMap { sequence(first: $0, next: \.superview).lazy
+            .compactMap { $0 as? PaneContainerView }.first }
+        return container?.pane ?? focusedPane
+    }
+
     @objc func selectTile(_ sender: NSMenuItem) {
         let bar = store.barProjects
         if sender.tag < bar.count { select(bar[sender.tag].id) }
@@ -309,10 +426,12 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
 
     /// Makes a running project the visible one. Leaving the previous one clears its waiting state, and so
     /// does selecting the project that is already visible: HP has seen it (R13).
+    /// The pane that waits longest gets the focus; it is asked before leaving clears it (KTD11).
     private func show(_ id: Project.ID) {
+        let waiting = tracker.longestWaiting(in: id).flatMap { pane in sessions.panes(of: id).first { $0.spec.pane == pane } }
         if let previous = store.selectedID { tracker.leave(previous) }
         store.select(id)
-        refresh()
+        refresh(focus: waiting)
     }
 
     /// Asks for one line of text; nil when HP cancels.

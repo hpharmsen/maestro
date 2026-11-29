@@ -1,6 +1,6 @@
 # Architecture
 
-Maestro is a native Mac app that shows every Claude Code project as a tile: its icon with the name below it. The app finds the icons itself; a project without one shows its initials on its colour. A tile shows whether Claude is busy or waits for HP, and a click or shortcut opens the project with a shell on the left and Claude on the right. Below the tiles bar a strip shows the links, the git state, the workflow step and an AI summary of the selected project.
+Maestro is a native Mac app that shows every Claude Code project as a tile: its icon with the name below it. The app finds the icons itself; a project without one shows its initials on its colour. A tile shows whether Claude is busy or waits for HP, and a click or shortcut opens the project with shells on the left and Claude on the right, each column split in up to three panes. Below the tiles bar a strip shows the links, the git state, the workflow step and an AI summary of the selected project.
 
 ## Two targets
 
@@ -19,7 +19,7 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 
 | File | What it holds |
 |---|---|
-| `Project.swift` | Shared types: `Project` with its initials, `ProjectStatus`, `IconState`, `PaneID`, `PaneKind`, `AttentionState`, and the start frame of the window |
+| `Project.swift` | Shared types: `Project` with its initials and optional pane layout, `ProjectStatus`, `IconState`, `PaneID`, `PaneKind`, `AttentionState`, and the start frame of the window |
 | `ProjectStore.swift` | The project list, the alphabetical bar order, status per project, selection, and storage |
 | `ColorPalette.swift` | 16 fixed pastel tile colours and the choice of the next free one |
 | `IconFinder.swift` | The candidate icon files in a project folder, best first |
@@ -29,17 +29,18 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 | `IconResolver.swift` | One search round for a project, and the icon files in `icons/` |
 | `WezTermImporter.swift` | Parser for the `projects` and `simple_projects` tables in `~/.wezterm.lua` |
 | `HookSettings.swift` | Generates the Claude Code settings file with the hooks |
-| `HookEventLog.swift` | Reads new lines from the events file |
-| `Attention.swift` | `AttentionTracker`: state per pane, aggregate per project, next waiting project |
-| `LaunchSpec.swift` | Program, arguments, environment and folder for a shell or Claude pane |
+| `HookEventLog.swift` | Reads new lines from the events file as `HookLine`: a pane state or the conversation a pane reports |
+| `Attention.swift` | `AttentionTracker`: state per pane, aggregate per project, the pane of a project that waits longest, next waiting project |
+| `LaunchSpec.swift` | Program, arguments, environment and folder for a shell or Claude pane; the three ways a Claude starts |
+| `PaneLayout.swift` | The panes of a project: per column 1 to 3 slots with a share of the height and, for Claude, the remembered conversation; add, close, equalize and the neighbour in a direction |
 | `FuzzyMatcher.swift` | Scoring for the Cmd+P finder |
 | `Subprocess.swift` | Starts a program and returns its output without blocking a thread; the injected `ProcessRunner` type |
 | `GitState.swift` | Branch, changed files, unpushed commits and `HEAD` of a folder, and the web page of a remote |
 | `LocalhostGuesser.swift` | The local address of a project, from the port in its `runlocal.sh` |
 | `ProjectLinks.swift` | The live, localhost and git link: HP's own link per kind, else the one the app finds |
 | `WorkflowStep.swift` | The step in the hp workflow, from `docs/` and the worktrees |
-| `TranscriptReader.swift` | The last turns of the last Claude conversation of a project |
-| `ProjectSummary.swift` | The summary file of a project and its fingerprint |
+| `TranscriptReader.swift` | The last turns of the last Claude conversation of a project, or of the conversations of given sessions |
+| `ProjectSummary.swift` | The summary file of a project and its fingerprint (per conversation its file and last message, and `HEAD`) |
 | `SummaryWriter.swift` | Decides whether a summary is needed, has `claude` write it and stores it |
 | `SummaryQueue.swift` | The projects that wait for a summary, one at a time |
 | `ProjectInfoStore.swift` | The memory of the strip: the data per project, open or closed, and the moments for a summary |
@@ -49,12 +50,13 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 | File | What it holds |
 |---|---|
 | `main.swift`, `AppDelegate.swift` | Start-up: store, first-start import, hook settings, events watcher, sound, and the summary round |
-| `MainWindowController.swift` | The window, the strip and the split with two slots, every user action, and the loop that keeps the strip fresh |
+| `MainWindowController.swift` | The window, the strip, the outer split with a split per column, every user action, the focus and the marks, and the loop that keeps the strip fresh |
+| `PaneContainerView.swift` | Holds one terminal pane and draws its marks: focus border, dim layer, waiting border and the + and x buttons |
 | `ProjectStripView.swift` | SwiftUI strip with the links, git state, workflow step and summary of the selected project |
 | `TilesBarView.swift` | SwiftUI tiles bar with context menu, inactive dropdown and + |
 | `IconStore.swift` | The loaded icon per project, the search rounds, and the icon actions of the context menu |
-| `SessionManager.swift` | Starts, stops and restarts the panes of running projects |
-| `TerminalPaneView.swift`, `TerminalTheme.swift` | A SwiftTerm view per pane with the bundled fonts; the shell pane has the dark WezTerm colours, the Claude pane a light palette |
+| `SessionManager.swift` | Starts the panes of running projects per slot of the layout, adds, closes, stops and restarts them, and remembers the conversation of every Claude pane |
+| `TerminalPaneView.swift`, `TerminalTheme.swift` | A SwiftTerm view per pane with the bundled fonts; the shell column has the dark WezTerm colours, the Claude column a light palette |
 | `QuickOpenPanel.swift` | The Cmd+P finder as a sheet |
 | `MainMenu.swift` | All shortcuts as menu items |
 
@@ -65,12 +67,14 @@ flowchart LR
     Claude[claude in a pane] -- hook appends a line --> File[(events file)]
     File -- DispatchSource --> Log[HookEventLog] --> Tracker[AttentionTracker] --> Bar[TilesBarView]
     Tracker -- busy to waiting --> Sound[system sound]
+    Tracker --> Marks[PaneContainerView borders]
+    Log -- conversation --> Sessions[SessionManager] --> Store[(projects.json: panes)]
 ```
 
 1. `SessionManager` starts Claude through `zsh -lic` with the command in `LaunchSpec.claudeCommand`. The environment carries `MAESTRO_PANE` (a new id for every start), `MAESTRO_EVENTS` and `MAESTRO_SETTINGS`.
 2. Claude reads the hooks from `--settings "$MAESTRO_SETTINGS"`. These are merged with the hooks in `~/.claude/settings.json`, which stays untouched.
-3. Every hook is `echo "$MAESTRO_PANE <state>" >> "$MAESTRO_EVENTS"`.
-4. `AppDelegate` watches the events file with a `DispatchSource` on the main queue and hands new lines to `AttentionTracker`.
+3. Every state hook is `echo "$MAESTRO_PANE <state>" >> "$MAESTRO_EVENTS"`. The `SessionStart` hook writes `$MAESTRO_PANE session <session-id>`, with the `session_id` it reads with `sed` from the JSON on standard input; without one it writes nothing.
+4. `AppDelegate` watches the events file with a `DispatchSource` on the main queue. A state line goes to `AttentionTracker`, a session line to `SessionManager`, which stores the conversation in the slot of that pane. After every round the window redraws the marks of the visible panes.
 5. The tracker is `@Observable`; the tiles bar redraws by itself. A pane that goes from busy to waiting plays the Glass sound.
 
 A line with a pane id the tracker does not know is ignored. That covers late hooks of a stopped session.
@@ -89,6 +93,7 @@ A registered pane starts idle. `busy` counts from any state. `waiting` counts on
 | `PreToolUse` | `AskUserQuestion` | waiting |
 | `PermissionRequest` | none | waiting |
 | `Notification` | `idle_prompt\|agent_needs_input\|elicitation_dialog\|permission_prompt` | waiting |
+| `SessionStart` | none | none; reports the conversation of the pane |
 
 What the check in a real interactive session showed:
 
@@ -106,9 +111,26 @@ Known gaps:
 - `/compact` fires `PreCompact` and `PostCompact` but none of the hooks above, so the tile does not show busy while compacting.
 - The trust dialog of a folder Claude has not seen before fires no hooks.
 
-### Resuming the last conversation
+### The conversation of a pane, as observed with Claude Code 2.1.319
 
-`claude --continue` exits with `No conversation found to continue` when the folder has no conversation yet. The command therefore falls back: `claude ... --continue ... || exec claude ...`. The fallback also runs when a resumed Claude exits with an error code.
+`SessionStart` gives the id of the conversation that runs in the pane. In a real interactive session:
+
+- A fresh start gives a session line with a new id A.
+- `/clear` gives a session line with a new id B. B gets its `.jsonl` file right away, without any turn of HP or Claude.
+- `--resume A` gives a session line with A: resuming keeps the id.
+- `--continue` gives a session line with A: the newest conversation with messages. The empty B of the `/clear` is skipped.
+
+So after a `/clear` without any message the remembered conversation is the empty B, and a restart resumes B, which is the same as a fresh start.
+
+### Three ways a Claude starts
+
+`LaunchSpec.claudeCommand(for:)` picks the command per slot:
+
+1. With a remembered conversation: `claude ... --resume <id> ... || exec claude ...`, so a conversation that is gone gives a fresh one instead of a dead pane. The id only goes into the command when it is a valid UUID.
+2. The top Claude pane without a remembered conversation: `claude ... --continue ... || exec claude ...`, the last conversation of the folder. `--continue` exits with `No conversation found to continue` when the folder has none yet; the fallback also runs when a resumed Claude exits with an error code.
+3. Every other pane without a remembered conversation, and every new split: a fresh conversation.
+
+A restart with Enter in the last pane of the column follows the same rule, so it resumes its own conversation and not the newest of the folder.
 
 The call that writes a summary (see Project strip) runs with `--no-session-persistence` in the support folder, so it leaves no conversation behind and `--continue` always resumes HP's own conversation.
 
@@ -156,9 +178,9 @@ claude -p --model haiku --safe-mode --no-session-persistence --tools "" --strict
        --disable-slash-commands --output-format json --system-prompt <instruction>
 ```
 
-The material goes in on standard input: the last eight turns of the last conversation (HP's message and Claude's closing answer, 2000 characters each), the last 15 commits, the git state, and the first 4000 characters of the newest plan and of the handoff. The call runs in the support folder, never in the project folder, so no `CLAUDE.md`, hooks or MCP servers of a project are read. `claude` is expected at `~/.local/bin/claude`, else a login shell is asked once; git is `/usr/bin/git`.
+The material goes in on standard input: the last eight turns of the conversation of every Claude pane, `<session-id>.jsonl` in the conversation folder, newest first and each under its own heading (HP's message and Claude's closing answer, 2000 characters each); without a remembered conversation, or when none of those files exists, the last conversation of the folder, the last 15 commits, the git state, and the first 4000 characters of the newest plan and of the handoff. The call runs in the support folder, never in the project folder, so no `CLAUDE.md`, hooks or MCP servers of a project are read. `claude` is expected at `~/.local/bin/claude`, else a login shell is asked once; git is `/usr/bin/git`.
 
-Four moments bring a summary up to date: a project stops, the app starts (all projects in the bar), a project starts, and the refresh button. Every summary carries a fingerprint: the conversation file, the `uuid` of its last real message and the commit of `HEAD`. An equal fingerprint means no call; only the refresh button skips that check. A queue makes one summary at a time with a timeout of 60 seconds and no retries; a started or refreshed project goes to the front. A failure in the round at the start of the app ends that round. On a failure the old summary stays, the strip says 'Verversen lukte niet', and one line goes to the log category `Summary`. Quitting breaks off a running call without waiting.
+Four moments bring a summary up to date: a project stops, the app starts (all projects in the bar), a project starts, and the refresh button. Every summary carries a fingerprint: a list with per conversation its file and the `uuid` of its last real message, and the commit of `HEAD`. A summary file from before the splits has one conversation in loose fields; it still loads and shows, but its fingerprint never matches, which costs one new summary per project. The check that a newer commit makes Claude's interim summary old news runs per conversation. An equal fingerprint means no call; only the refresh button skips that check. A queue makes one summary at a time with a timeout of 60 seconds and no retries; a started or refreshed project goes to the front. A failure in the round at the start of the app ends that round. On a failure the old summary stays, the strip says 'Verversen lukte niet', and one line goes to the log category `Summary`. Quitting breaks off a running call without waiting.
 
 ### Conversation files, as observed with Claude Code 2.1.319
 
@@ -171,11 +193,16 @@ The conversations of a project are the `.jsonl` files directly in `~/.claude/pro
 
 ## Panes and sessions
 
-- A project has a list of panes; version 1 always starts two (shell, Claude). `PaneID`, the tracker and `LaunchSpec` do not assume that number. Only `MainWindowController` has exactly two slots.
+- A project has a `PaneLayout`: a shell column and a Claude column of 1 to 3 slots each. `SessionManager` keeps the views per column in the order of the slots. A new pane in the shell column is a shell, in the Claude column a Claude with a fresh conversation, always directly below the pane it came from. Adding and closing divide the column in equal parts.
+- The window is an outer `NSSplitView` with the two columns side by side; each column is an `NSSplitView` of its own with horizontal dividers, and every terminal sits in a `PaneContainerView`. The outer divider is saved in the user defaults, the dividers of a column as shares in the layout. Both are saved only while HP drags (`leftMouseDragged`): layout passes report shifts too, and at launch those left a pane 0 points high. A column divider also needs a pane that moved a point or more, because resizing the window shifts the shares by pixel rounding. A pane is at least 80 points high while dragging.
+- The container draws an accent border on the pane with the focus and dims the other panes with a layer in their own background colour, so the dark shell and the light Claude both stay readable. A waiting Claude without the focus gets an orange border. While the mouse is over a pane, a + and an x show in its top right corner; there is no x on the last pane of a column and no + in a full column. The marks are redrawn after a focus change and after every round of hook events, never by polling.
+- 'Beeld' has 'Splits pane' (Cmd+D), 'Sluit pane' (Cmd+W) and 'Pane erboven/eronder/links/rechts' (Cmd+Option+arrows). They act on the pane with the focus and do nothing without one, in a full column or on the last pane. Left and right go to the pane in the other column that spans the vertical middle of the pane with the focus.
+- The window remembers per project, in memory only, the slot that last had the focus. Choosing a project gives the focus to the pane that waits longest (asked before leaving clears the waiting), else to that slot, else to the top Claude pane. A split gives the focus to the new pane, a close to the pane above, or below when the top one closed.
 - Views of projects that are not selected stay alive, so output and scrollback continue.
 - Stopping sends SIGHUP to the shell of the pane and SIGKILL after one second if it is still there. Quitting the app does the same for all panes.
 - Two seconds after a project stops, its summary goes into the queue; by then nobody writes in the conversation file any more.
-- A shell that ends after more than two seconds gets a new shell in the same pane. Claude, and any process that ends within two seconds, leaves a line in the pane; Enter starts it again.
+- An extra pane whose process ends closes right away, `exit` in a shell or quitting Claude. Cmd+W and the x stop the process the same way as stopping a project.
+- In the last pane of a column a shell that ends after more than two seconds gets a new shell in the same pane. Claude, and any process that ends within two seconds, leaves a line in the pane; Enter starts it again.
 - SwiftTerm sends keys straight to the process, so that Enter is caught with a local key monitor in `TerminalPaneView`.
 - Option composes characters as elsewhere on the Mac: Option+U and then E gives ë. It is Meta only on keys without text (arrows, Enter, Backspace), so Option+Left still moves a word back.
 
@@ -183,7 +210,7 @@ The conversations of a project are the `.jsonl` files directly in `~/.claude/pro
 
 | Path | Content |
 |---|---|
-| `~/Library/Application Support/Maestro/projects.json` | Projects in the order they were added, with `status` active or inactive, and optionally `website`, `iconState` (`searched`, `custom` or `removed`) and `linkOverrides` (HP's own link per `live`, `localhost` and `git`; an empty text is a cleared link). Running and the selection are never stored. |
+| `~/Library/Application Support/Maestro/projects.json` | Projects in the order they were added, with `status` active or inactive, and optionally `website`, `iconState` (`searched`, `custom` or `removed`) and `linkOverrides` (HP's own link per `live`, `localhost` and `git`; an empty text is a cleared link) and `panes` (per column the slots with their share of the height and, for Claude, the remembered `conversation`; without the field one shell and one Claude). The layout is saved when a pane is added or closed, after dragging a divider in a column and when a pane reports a new conversation; stopping a project leaves it in place. Running and the selection are never stored. |
 | `~/Library/Application Support/Maestro/icons/` | The icon of a project as `<project id>.png` |
 | `~/Library/Application Support/Maestro/summaries/` | The summary of a project as `<project id>.json`: text, moment and fingerprint |
 | `~/Library/Application Support/Maestro/last-shown` | The id of the project in view; at the next start that project starts and is shown again |

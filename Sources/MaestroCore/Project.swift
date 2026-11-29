@@ -46,9 +46,11 @@ public struct Project: Identifiable, Codable, Hashable, Sendable {
     public var iconState: IconState?
     /// Links the user set himself: a missing kind means 'use what the app finds', an empty text means 'cleared'.
     public var linkOverrides: [LinkKind: String]?
+    /// Split panes of the project window; nil means the default layout.
+    public var panes: PaneLayout?
 
     public init(id: UUID = UUID(), name: String, path: String, color: String, website: String? = nil,
-                iconState: IconState? = nil, linkOverrides: [LinkKind: String]? = nil) {
+                iconState: IconState? = nil, linkOverrides: [LinkKind: String]? = nil, panes: PaneLayout? = nil) {
         self.id = id
         self.name = name
         self.path = path
@@ -56,6 +58,7 @@ public struct Project: Identifiable, Codable, Hashable, Sendable {
         self.website = website
         self.iconState = iconState
         self.linkOverrides = linkOverrides
+        self.panes = panes
     }
 
     /// Two letters for a tile without icon: of the first two words, or the first two of a single word.

@@ -133,3 +133,27 @@ import Testing
     let frame = startFrame(in: CGRect(x: 100, y: 40, width: 1600, height: 1000))
     #expect(frame == CGRect(x: 300, y: 165, width: 1200, height: 750))
 }
+
+@Test func projectWithPanesRoundTripsThroughJSON() throws {
+    var panes = PaneLayout()
+    panes.add(after: 0, in: .claude)
+    panes.setConversation("abc-123", at: PaneRef(kind: .claude, index: 1))
+    let project = Project(name: "Voorbeeld", path: "/p/voorbeeld", color: "#3B82F6", panes: panes)
+    let decoded = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(project))
+    #expect(decoded == project)
+    #expect(decoded.panes == panes)
+}
+
+@Test func projectWithoutPanesDecodesWithTheFieldEmpty() throws {
+    let json = """
+        {"id": "11111111-2222-3333-4444-555555555555", "name": "Voorbeeld", "path": "/p/voorbeeld", "color": "#3B82F6",
+         "linkOverrides": {"live": "https://voorbeeld.nl"}}
+        """
+    let decoded = try JSONDecoder().decode(Project.self, from: Data(json.utf8))
+    #expect(decoded.panes == nil)
+    #expect(decoded.linkOverrides == [.live: "https://voorbeeld.nl"])
+}
+
+@Test func newProjectHasNoPanes() {
+    #expect(Project(name: "a", path: "/a", color: "#000000").panes == nil)
+}

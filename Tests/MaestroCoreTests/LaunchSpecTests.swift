@@ -131,3 +131,39 @@ private func env(_ spec: LaunchSpec) -> [String: String] {
     #expect(pane.executableCommand("https://example.com/run.sh") == nil)
     #expect(pane.executableCommand("") == nil)
 }
+
+private let claudeFlags = "claude --dangerously-skip-permissions", claudeSettings = "--settings \"$MAESTRO_SETTINGS\""
+
+/// The Claude command a spec with this start runs.
+private func command(_ start: LaunchSpec.ClaudeStart) -> String {
+    LaunchSpec(kind: .claude, projectPath: "/p", eventsPath: "/tmp/events", settingsPath: "/s", start: start, base: base).args[1]
+}
+
+@Test func rememberedConversationIsResumedWithFallbackToFresh() {
+    let id = "0b7c6f2e-3a41-4e9d-9c1a-5f2d8e6b7a10"
+    #expect(command(.resume(id)) == "\(claudeFlags) --resume \(id) \(claudeSettings) || exec \(claudeFlags) \(claudeSettings)")
+    #expect(!command(.resume(id)).contains("--continue"))
+}
+
+@Test func topPaneWithoutConversationContinuesTheLastOne() {
+    #expect(command(.continueLast) == LaunchSpec.claudeCommand)
+    #expect(spec(.claude).args[1] == LaunchSpec.claudeCommand)
+}
+
+@Test func freshConversationHasNeitherContinueNorResume() {
+    let fresh = command(.fresh)
+    #expect(fresh == "exec \(claudeFlags) \(claudeSettings)")
+    #expect(!fresh.contains("--continue") && !fresh.contains("--resume"))
+}
+
+@Test func sessionIDThatIsNoUUIDGivesAFreshConversation() {
+    for id in ["0b7c6f2e-3a41-4e9d-9c1a-5f2d8e6b7a10; touch x", "0b7c6f2e 3a41", "", "not-a-uuid"] {
+        #expect(command(.resume(id)) == command(.fresh), "\(id)")
+    }
+}
+
+@Test func startDoesNotChangeTheShellCommand() {
+    let shell = LaunchSpec(kind: .shell, projectPath: "/p", eventsPath: "/e", settingsPath: "/s", start: .fresh, base: base)
+    #expect(shell.executable == "/bin/zsh")
+    #expect(shell.args == ["-l"])
+}

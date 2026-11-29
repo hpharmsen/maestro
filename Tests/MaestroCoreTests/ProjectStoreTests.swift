@@ -569,3 +569,29 @@ func linkWithoutValidHostIsRefusedAndKeepsOldValue(text: String) {
         #expect(ProjectStore(fileURL: url).lastShownID == nil)
     }
 }
+
+// MARK: Pane layout
+
+@MainActor @Test func paneLayoutSurvivesReloadAndKeepsOtherFields() {
+    let url = tempFileURL()
+    let (store, projects) = makeStore("a", "b", at: url)
+    store.setWebsite("voorbeeld.nl", for: projects[0].id)
+    var panes = PaneLayout()
+    panes.add(after: 0, in: .shell)
+    panes.setConversation("abc-123", at: PaneRef(kind: .claude, index: 0))
+    store.setPanes(panes, for: projects[0].id)
+    #expect(store.project(projects[0].id)?.panes == panes)
+    let loaded = ProjectStore(fileURL: url)
+    #expect(loaded.project(projects[0].id)?.panes == panes)
+    #expect(loaded.project(projects[0].id)?.website == "https://voorbeeld.nl")
+    #expect(loaded.project(projects[0].id)?.name == "a")
+    #expect(loaded.project(projects[1].id)?.panes == nil)
+}
+
+@MainActor @Test func setPanesOfUnknownProjectChangesNothing() {
+    let url = tempFileURL()
+    let (store, projects) = makeStore("a", at: url)
+    store.setPanes(PaneLayout(), for: UUID())
+    #expect(store.projects == projects)
+    #expect(ProjectStore(fileURL: url).projects == projects)
+}
