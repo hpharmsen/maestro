@@ -80,12 +80,7 @@ public struct SummaryWriter: Sendable {
 
     /// The path of `claude`: the fixed path when that file exists, else the last line a login shell prints for it.
     public static func claudePath(run: ProcessRunner, fixedPath: String = defaultClaudePath) async -> String? {
-        if FileManager.default.fileExists(atPath: fixedPath) { return fixedPath }
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-        // An interactive login shell may print a greeting first; the path is its last line.
-        let output = try? await run("/bin/zsh", ["-lic", "command -v claude"], home, nil, 10)
-        return output?.split(whereSeparator: \.isNewline).last
-            .map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+        await Subprocess.path(of: "claude", fixedPath: fixedPath, run: run)
     }
 
     /// The material for the model, every part under its own heading; a part without content is left out.
