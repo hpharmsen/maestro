@@ -527,6 +527,94 @@ private let openHandoff = "| Taak | Status |\n|---|---|\n| De strook bouwen | to
     #expect(fixture.stub.claudeCalls.count == 1)
 }
 
+// MARK: - The issue and the message of a project
+
+@MainActor @Test func rememberedIssueBelongsToItsProjectOnly() throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a"), b = try fixture.add("b")
+    #expect(fixture.info.issue(a.id) == nil)
+    fixture.info.rememberIssue("00364", for: a.id)
+    #expect(fixture.info.issue(a.id) == "00364")
+    #expect(fixture.info.issue(b.id) == nil)
+}
+
+@MainActor @Test func secondIssueReplacesTheFirst() throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a")
+    fixture.info.rememberIssue("00364", for: a.id)
+    fixture.info.rememberIssue("00365", for: a.id)
+    #expect(fixture.info.issue(a.id) == "00365")
+}
+
+@MainActor @Test func forgetDropsTheIssueAndTheMessage() throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a"), b = try fixture.add("b")
+    for id in [a.id, b.id] {
+        fixture.info.rememberIssue("00364", for: id)
+        fixture.info.setMessage("Claude-kolom vol", for: id)
+    }
+    fixture.info.forget(a.id)
+    #expect(fixture.info.issue(a.id) == nil)
+    #expect(fixture.info.message(a.id) == nil)
+    #expect(fixture.info.issue(b.id) == "00364")
+    #expect(fixture.info.message(b.id) == "Claude-kolom vol")
+}
+
+@MainActor @Test func loadedListForgetsTheIssuesThatAreNoLongerInIt() throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a"), b = try fixture.add("b"), c = try fixture.add("c")
+    fixture.info.rememberIssue("00364", for: a.id)
+    fixture.info.rememberIssue("00365", for: b.id)
+    fixture.info.rememberIssue("00364", for: c.id)
+    fixture.info.setMessage("mail niet weggegooid: token verlopen", for: b.id)
+    fixture.info.issuesLoaded(["00364", "00370"])
+    #expect(fixture.info.issue(a.id) == "00364")
+    #expect(fixture.info.issue(b.id) == nil)
+    #expect(fixture.info.issue(c.id) == "00364")
+    #expect(fixture.info.message(b.id) == "mail niet weggegooid: token verlopen")
+    fixture.info.issuesLoaded([])
+    #expect(fixture.info.issue(a.id) == nil)
+    #expect(fixture.info.issue(c.id) == nil)
+}
+
+@MainActor @Test func messageIsSetAndClearedPerProject() throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a"), b = try fixture.add("b")
+    #expect(fixture.info.message(a.id) == nil)
+    fixture.info.setMessage("Claude-kolom vol", for: a.id)
+    #expect(fixture.info.message(a.id) == "Claude-kolom vol")
+    #expect(fixture.info.message(b.id) == nil)
+    fixture.info.setMessage(nil, for: a.id)
+    #expect(fixture.info.message(a.id) == nil)
+}
+
+@MainActor @Test func rememberingOrForgettingAnIssueClearsTheMessageOfThatProject() throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a"), b = try fixture.add("b")
+    fixture.info.setMessage("Claude-kolom vol", for: a.id)
+    fixture.info.setMessage("Claude-kolom vol", for: b.id)
+    fixture.info.rememberIssue("00364", for: a.id)
+    #expect(fixture.info.message(a.id) == nil)
+    #expect(fixture.info.message(b.id) == "Claude-kolom vol")
+    fixture.info.setMessage("sluiten lukte niet", for: a.id)
+    fixture.info.forgetIssue(for: a.id)
+    #expect(fixture.info.issue(a.id) == nil)
+    #expect(fixture.info.message(a.id) == nil)
+    #expect(fixture.info.message(b.id) == "Claude-kolom vol")
+}
+
+@MainActor @Test func issueAndMessageAreObservable() throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a")
+    let changes = OSAllocatedUnfairLock(initialState: 0)
+    withObservationTracking { _ = fixture.info.issue(a.id) } onChange: { changes.withLock { $0 += 1 } }
+    fixture.info.rememberIssue("00364", for: a.id)
+    #expect(changes.withLock { $0 } == 1)
+    withObservationTracking { _ = fixture.info.message(a.id) } onChange: { changes.withLock { $0 += 1 } }
+    fixture.info.setMessage("Claude-kolom vol", for: a.id)
+    #expect(changes.withLock { $0 } == 2)
+}
+
 // MARK: - The path of claude
 
 @MainActor @Test func pathOfClaudeIsDeterminedOnceForThreeSummaries() async throws {
