@@ -138,6 +138,32 @@ func closeWithExitCodeAndNoJSONGivesAFixedLine(output: String) async {
     #expect(result == JanitorCloseResult(id: "00012", closed: false, error: "janitor reageerde niet op tijd"))
 }
 
+// MARK: - Showing one issue
+
+@Test func showCallsShowJSONWithTheNumberAndReadsBodyAndCount() async {
+    let output = "{\"id\": \"00012\", \"project\": \"voorbeeld\", \"status\": \"open\", \"source\": \"justlog\", "
+        + "\"count\": 3, \"subject\": \"[ERROR] voorbeeld: HttpError\", \"body\": \"Traceback in koersen.py\"}"
+    let stub = JanitorStub(.success(output))
+    #expect(await stub.client.show("00012") == JanitorIssueDetail(body: "Traceback in koersen.py", count: 3))
+    #expect(stub.calls.count == 1)
+    #expect(stub.calls.first?.program == janitor)
+    #expect(stub.calls.first?.arguments == ["show", "00012", "--json"])
+    #expect(stub.calls.first?.timeout == 15)
+}
+
+@Test func showWithoutACountCountsOne() async {
+    #expect(await JanitorStub(.success("{\"body\": \"Traceback\"}")).client.show("00012") == JanitorIssueDetail(body: "Traceback"))
+}
+
+@Test func showThatFailsOrIsUnreadableGivesNoIssue() async {
+    let answers: [Result<String, any Error>] = [.failure(SubprocessError.failed(exitCode: 1, output: "")),
+                                                .failure(SubprocessError.timedOut),
+                                                .success("Voorbeeld van uitvoer die geen JSON is"), .success("{\"count\": 2}")]
+    for answer in answers {
+        #expect(await JanitorStub(answer).client.show("00012") == nil)
+    }
+}
+
 // MARK: - Finding janitor
 
 @Test func variableGivesTheClientWithoutAShell() async throws {
