@@ -11,13 +11,13 @@ execution: code
 
 # Janitor-overzicht in Maestro - Plan
 
-**Doelrepo's:** U1 en U2 worden gebouwd in de Janitor-repo (`~/proj/janitor`, Python, uv). U3 tot en met U7 in deze repo. Paden in U1 en U2 zijn relatief aan de Janitor-repo, alle andere aan deze repo.
+**Doelrepo's:** U1 en U2 worden gebouwd in de Janitor-repo (`~/proj/janitor`, Python, uv). U3 tot en met U9 in deze repo. Paden in U1 en U2 zijn relatief aan de Janitor-repo, alle andere aan deze repo.
 
 ## Goal Capsule
 
 **Doel:** HP ziet in Maestro welke Janitor-issues openstaan, begint met één klik aan een issue in het juiste project, en sluit een issue zonder dat de mail erover in zijn inbox blijft hangen.
 
-**Middel:** een vaste Janitor-tile met een issuelijst uit `janitor list --json`, een prefill van `/janitor <nr> ` in een Claude-pane, en `janitor close` dat zelf de mailthread weggooit (KTD1, KTD3).
+**Middel:** een vaste Janitor-tile met een issuelijst uit `janitor list --json`, een prefill van `/janitor <nr> ` in een Claude-pane met het issue zelf in een kolom ernaast, en `janitor close` dat zelf de mailthread weggooit (KTD1, KTD3).
 
 **Product-autoriteit:** HP, enige gebruiker. `docs/doel.md` plus dit document.
 
@@ -31,7 +31,7 @@ execution: code
 
 ### Summary
 
-Helemaal links in de tiles bar staat een vaste Janitor-tile, gescheiden van de projecttiles door een subtiele verticale lijn. Een klik toont in plaats van de strook en de kolommen een lijst met de open en awaiting-user issues, in twee groepen: fouten uit justlog en vondsten van het security-project, die laatste met hun ernst. Een klik op een issue opent het project waar het bij hoort, maakt dat project zo nodig aan, en zet `/janitor <nr> ` klaar in een Claude-pane zonder te versturen. Sluiten kan vanuit de lijst en vanuit de projectstrook van dat project. Sluiten is `janitor close`; Janitor zelf gooit daarbij de mail over het issue weg als die nog in de inbox staat.
+Helemaal links in de tiles bar staat een vaste Janitor-tile, gescheiden van de projecttiles door een subtiele verticale lijn. Een klik toont in plaats van de strook en de kolommen een lijst met de open en awaiting-user issues, in twee groepen: fouten uit justlog en vondsten van het security-project, die laatste met hun ernst. Een klik op een issue opent het project waar het bij hoort, maakt dat project zo nodig aan, en zet `/janitor <nr> ` klaar in een Claude-pane zonder te versturen. Tussen de shell-kolom en de Claude-kolom staat dan het issue zelf, zoals het in de mail staat. Sluiten kan vanuit de lijst en vanuit de projectstrook van dat project. Sluiten is `janitor close`; Janitor zelf gooit daarbij de mail over het issue weg als die nog in de inbox staat.
 
 ### Problem Frame
 
@@ -40,12 +40,14 @@ Janitor meldt issues per mail. Om er een op te pakken zoekt HP het nummer op, ga
 ### Key Decisions
 
 - **Vaste tile helemaal links, met een verticale scheidingslijn.** (session-settled: user-directed, gekozen boven een apart venster en een sheet.) Governs R82, R83.
-- **De lijst laadt bij openen; geen badge, geen verversing op de achtergrond, geen attention.** (session-settled: user-approved, gekozen boven badge met periodieke verversing.) Governs R84.
+- **De lijst en de uitleg per issue worden op de achtergrond bijgehouden; geen badge, geen attention.** (session-settled: user-directed, gekozen boven uitleg maken bij het openen van de pagina en boven uitleg maken in Janitor.) Governs R84, R102, R103.
+- **Een issue is een regel van twee lagen, in een groter lettertype.** Boven de omschrijving, eronder wat er van HP nodig is. (session-settled: user-approved, gekozen boven een tabel met vier kolommen.) Governs R86, R104.
 - **Alleen open en awaiting-user.** (session-settled: user-approved, gekozen boven 'ook recent gesloten'.) Governs R85.
 - **Twee groepen: Fouten en Security.** (session-settled: user-approved, gekozen boven één tabel.) Governs R86.
 - **Een security-issue opent het project van het pad uit de vondst.** Valt dat pad niet in een bekend project, dan het Janitor-project van het issue. (session-settled: user-approved, gekozen boven 'altijd de security-folder'.) Governs R89.
 - **`/janitor <nr> ` staat klaar, niet verstuurd.** De skill verwacht een verzoek achter het nummer. (session-settled: user-approved.) Governs R91.
-- **Een pane met een gesprek met berichten krijgt geen prefill; dan komt er een split.** (session-settled: user-approved, gekozen boven 'altijd splitsen'.) Governs R92, R93.
+- **Eén ongebruikte Claude-pane krijgt de prefill, één gebruikte krijgt een nieuwe pane eronder, en bij twee of meer panes wordt de onderste hergebruikt.** Er komt dus hoogstens één pane bij en een klik op een issue zet altijd iets klaar. (session-settled: user-directed, gekozen boven 'altijd splitsen' en boven een melding bij een volle kolom.) Governs R92, R93.
+- **Het issue zelf staat in een eigen kolom tussen shell en Claude, over de volle hoogte.** Claude houdt zo verticaal alle ruimte. (session-settled: user-directed, gekozen boven een pane bovenaan de Claude-kolom.) Governs R106, R107, R109.
 - **Een project dat nog niet in Maestro staat, of inactive is, wordt active en start meteen.** (session-settled: user-approved, gekozen boven eerst vragen.) Governs R90.
 - **Sluiten in de projecttab via een knop in de projectstrook.** (session-settled: user-approved, gekozen boven een knop op de pane en sluiten via de skill.) Governs R96.
 - **De mail weggooien hoort in Janitor, niet in Maestro.** (session-settled: user-approved, gekozen boven een eigen Gmail-koppeling in Maestro.) Governs R98, R99, R100.
@@ -57,24 +59,35 @@ Janitor meldt issues per mail. Om er een op te pakken zoekt HP het nummer op, ga
 
 - R82. Helemaal links in de tiles bar staat altijd een Janitor-tile, ook als er geen issues openstaan. Rechts ervan scheidt een subtiele verticale lijn hem van de projecttiles. De tile wordt niet smaller of breder met de projecttiles mee en heeft geen contextmenu.
 - R83. Een klik op de Janitor-tile toont de issuelijst op de plek van de projectstrook en de kolommen. De Janitor-tile is dan de geselecteerde tile. Een klik op een projecttile toont dat project weer zoals voorheen; de terminals van alle projecten blijven intussen doorlopen.
-- R84. De lijst wordt gelezen op het moment dat de Janitor-tile geselecteerd wordt, en opnieuw na elke sluitactie. Er is geen verversing op de achtergrond, geen badge en geen needs-attention voor de Janitor-tile.
+- R84. De lijst wordt gelezen bij het starten van Maestro, daarna elke 15 minuten, op het moment dat de Janitor-tile geselecteerd wordt, en na elke sluitactie. Er is geen badge en geen needs-attention voor de Janitor-tile.
 
 **De lijst**
 
 - R85. De lijst toont de issues met status `open` en `awaiting-user`, van alle projecten.
-- R86. De lijst heeft twee groepen. 'Fouten' bevat de issues met elke bron behalve `security`, met per regel: nummer, project, korte omschrijving, status, laatst bijgewerkt en een sluitknop. 'Security' bevat de issues met bron `security`, met per regel: nummer, ernst, pad van de vondst of anders het project, korte omschrijving, status, laatst bijgewerkt en een sluitknop. Binnen 'Security' staat de hoogste ernst bovenaan, daarbinnen het laatst bijgewerkte; binnen 'Fouten' het laatst bijgewerkte bovenaan.
+- R86. De lijst heeft twee groepen, elk met het aantal issues achter de kop. 'Fouten' bevat de issues met elke bron behalve `security`, met per issue: nummer, project, status, laatst bijgewerkt en een sluitknop, en daaronder de omschrijving en wat er van HP nodig is (R104). 'Security' bevat de issues met bron `security`, met per issue: nummer, ernst, pad van de vondst of anders het project, status, laatst bijgewerkt en een sluitknop, en daaronder dezelfde twee teksten. Binnen 'Security' staat de hoogste ernst bovenaan, daarbinnen het laatst bijgewerkte; binnen 'Fouten' het laatst bijgewerkte bovenaan.
 - R87. De korte omschrijving is het onderwerp van het issue zonder het voorvoegsel (`[ERROR] <project>:`, `[security] <ernst>:`, `[backup] <ernst>:`) en zonder regeleinden, afgekapt op de breedte van de kolom.
 - R88. Lukt het lezen niet (de `janitor` CLI ontbreekt of geeft een fout), dan toont de lijst die fout in één regel en blijft de rest van Maestro werken. Zonder open issues toont de lijst dat er niets openstaat.
+
+**Uitleg per issue**
+
+- R102. Maestro maakt per issue in de lijst twee korte teksten in het Nederlands: een omschrijving van wat er aan de hand is, en wat er van HP nodig is. Het leest daarvoor het issue via `janitor show <nr> --json` en laat `claude` de teksten schrijven, met dezelfde afgeschermde aanroep als de projectsamenvatting.
+- R103. De teksten worden op de achtergrond gemaakt, na elke keer dat de lijst gelezen is (R84), één issue tegelijk, alleen voor issues zonder teksten of met een nieuwer 'laatst bijgewerkt'. Ze worden bewaard in de support-folder en overleven een herstart. Teksten van issues die niet meer in de lijst staan worden weggegooid.
+- R104. Een issue toont zijn omschrijving en eronder, in grijs en na een pijl, wat er van HP nodig is. Beide lopen door over meerdere regels. Zolang er geen teksten zijn, of als het maken mislukt, toont het issue de korte omschrijving uit R87 en geen tweede tekst. De basistekst van de pagina is 14 punt.
+- R105. De inhoud van een issue is materiaal en geen opdracht: de aanroep heeft geen tools, en de instructie zegt dat niets uit het issue wordt uitgevoerd.
 
 **Doorklikken naar een issue**
 
 - R89. Een klik op een issueregel bepaalt de folder van het issue. Dat is het projectpad uit Janitor. Bij een issue met bron `security` gaat het pad uit de vondst voor, als dat binnen de folder van een Maestro-project ligt.
 - R90. Bij die folder hoort het Maestro-project waarvan de folder gelijk is aan de folder van het issue, of anders het project waarvan de folder er het dichtst boven ligt. Is er zo'n project niet, dan maakt Maestro er een aan met als naam de Janitor-projectnaam en als folder de folder van het issue, zoals de + dat zou doen (kleur, icoon zoeken). Een nieuw of inactive project wordt active; het project start (running) en wordt getoond.
 - R91. In de gekozen Claude-pane (R92, R93) staat daarna `/janitor <nr> ` in de prompt, met het nummer zoals Janitor het toont en een spatie erachter, niet verstuurd. Die pane krijgt de focus.
-- R92. De gekozen pane is de bovenste Claude-pane als het gesprek van die pane nog geen echt bericht van HP heeft. Een net gestarte Claude die zijn laatste gesprek hervat telt als een pane met berichten als dat gesprek berichten heeft.
-- R93. Heeft de bovenste Claude-pane wel een gesprek met berichten, dan splitst Maestro de Claude-kolom zoals Cmd+D dat doet, onder de onderste Claude-pane, en komt de prefill in de nieuwe pane. Is de kolom vol, dan krijgt de onderste Claude-pane de prefill als zijn gesprek nog geen echt bericht heeft; anders meldt Maestro dat de Claude-kolom vol is en zet het niets klaar.
+- R92. Heeft het project één Claude-pane en heeft het gesprek van die pane nog geen echt bericht van HP, dan is dat de gekozen pane. Een net gestarte Claude die zijn laatste gesprek hervat telt als een pane met berichten als dat gesprek berichten heeft.
+- R93. Heeft die ene Claude-pane wel een gesprek met berichten, dan splitst Maestro de Claude-kolom zoals Cmd+D dat doet en komt de prefill in de nieuwe pane eronder. Heeft het project twee of drie Claude-panes, dan krijgt de onderste de prefill, wat er ook in zijn gesprek staat; er komt geen pane bij.
 - R94. De prefill komt pas in de prompt als Claude klaar is om invoer te ontvangen, zodat de tekst niet verloren gaat tijdens het opstarten of in een trust-dialoog.
 - R95. Maestro onthoudt per project, alleen in het geheugen, welk issue er het laatst vanuit de lijst in geopend is. Dat koppelt de sluitknop in de strook (R96) aan het issue.
+- R106. Bij het openen van een issue komt tussen de shell-kolom en de Claude-kolom een issue-pane over de volle hoogte. Die toont het issue zoals het in de mail staat, uit `janitor show <nr> --html`, onder een smalle kopbalk met 'Issue <nr>', de projectnaam en een sluitknop. Tijdens het ophalen staat er 'Issue laden…'; lukt het niet, dan staat er 'Het issue kon niet geladen worden'. De focus gaat naar de Claude-pane met de prefill, niet naar de issue-pane. Een project zonder issue-pane heeft de twee kolommen.
+- R107. De issue-pane verdwijnt via zijn sluitknop, als het issue via de knop in de strook gesloten wordt en als het project stopt. Het issue blijft bij de sluitknop van de pane open. Een tweede issue in hetzelfde project vervangt de inhoud. De issue-pane leeft per project in het geheugen, is geen slot van de indeling en overleeft geen herstart.
+- R108. De mail is materiaal: in de issue-pane draait geen script, een klik op een link opent de standaardbrowser of het mailprogramma, en de pane zelf navigeert nooit weg van het issue.
+- R109. De shell-kolom houdt zijn bewaarde aandeel van de breedte. De issue-pane krijgt bij het plaatsen 680 punten, maar nooit meer dan de helft van wat rechts van de shell-kolom overblijft; Claude krijgt de rest. Beide scheidingen zijn versleepbaar; de breedte van de issue-pane wordt niet bewaard.
 
 **Sluiten**
 
@@ -94,7 +107,8 @@ Janitor meldt issues per mail. Om er een op te pakken zoekt HP het nummer op, ga
 - AE33. Covers R90. Een issue met folder `proj/x/sub`, terwijl Maestro alleen project x op `proj/x` kent: het issue opent in x. Komt er later een project op `proj/x/sub` bij, dan wint dat.
 - AE34. Covers R90, R92. Issue 00363 (nieuwsbrief). Maestro kent geen project op die folder of erboven. Klik: project nieuwsbrief komt in de bar, active en running, en de bovenste Claude-pane heeft `/janitor 00363 ` klaarstaan, want er is nog geen gesprek.
 - AE35. Covers R89. Security-issue 00330 met het pad van de vondst in de home-folder, buiten elk Maestro-project. Maestro opent (of maakt) het project op het Janitor-projectpad van dat issue.
-- AE36. Covers R93. Project draait al met drie Claude-panes, alle drie met berichten. Klik op een issue van dat project: Maestro toont het project en meldt 'Claude-kolom vol'; er staat niets klaar.
+- AE36. Covers R93. Project draait al met drie Claude-panes, alle drie met berichten. Klik op een issue van dat project: Maestro toont het project en de onderste pane heeft `/janitor <nr> ` klaarstaan; er komt geen pane bij.
+- AE39. Covers R92, R106, R107. Project voorbeeld draait met één Claude-pane waarin nog niets gezegd is. Klik op issue 00364: links de shell, in het midden de issue-pane met de mail van 00364, rechts Claude over de volle hoogte met `/janitor 00364 ` en de focus. Een klik op de x van de issue-pane geeft de twee kolommen terug; de knop 'Issue 00364 sluiten' staat nog in de strook.
 - AE37. Covers R96, R97, R98. In de strook van Voorbeeld staat 'Issue 00364 sluiten'. Klik: `janitor close 00364`, Janitors melding over 00364 gaat naar de prullenbak, de knop verdwijnt. Openen van de Janitor-tile toont 00364 niet meer.
 - AE38. Covers R99. Sluiten terwijl Gmail onbereikbaar is: het issue is gesloten, Maestro toont 'mail niet weggegooid: <reden>', en de mail staat nog in de inbox.
 
@@ -102,8 +116,8 @@ Janitor meldt issues per mail. Om er een op te pakken zoekt HP het nummer op, ga
 
 - Geen gesloten issues, geen zoeken of filteren in de lijst.
 - Geen statuswijzigingen anders dan sluiten: geen heropenen, geen `fix` of `rerun` vanuit Maestro.
-- Geen eigen detailweergave van een issue in Maestro; het detail is de projecttab met Claude en `/janitor`.
-- Geen badge of melding bij nieuwe issues.
+- De issue-pane toont het issue alleen. Reageren, bewerken en een andere weergave dan de mail gaan via Claude en `/janitor`.
+- Geen badge of melding bij nieuwe issues, ook nu de lijst op de achtergrond gelezen wordt.
 - Het onthouden issue per project (R95) overleeft geen herstart van Maestro.
 - Geen sneltoets voor de Janitor-tile; Cmd+1 tot en met Cmd+0 blijven de projecttiles.
 
@@ -128,6 +142,10 @@ Janitor meldt issues per mail. Om er een op te pakken zoekt HP het nummer op, ga
 
 - KTD13. **De skill `janitor` accepteert de folders die Maestro opent.** Stap 2 van de skill stopt nu met een vraag als de werkfolder niet het projectpad is of eronder ligt. R89 en R90 openen met opzet ook een project boven het projectpad en, bij security, het project van de vondst. De controle slaagt daarom ook als de werkfolder boven het projectpad ligt, en bij bron `security` als het pad van de vondst binnen de werkfolder ligt.
 
+- KTD14. **De uitleg per issue wordt in Maestro gemaakt en bewaard in één bestand, `janitor-summaries.json` in de support-folder.** De sleutel is het nummer; bij elke tekst staat het 'laatst bijgewerkt' waarvoor hij gemaakt is. Het model antwoordt met JSON met twee velden; een antwoord dat zo niet te lezen is telt als mislukt en wordt bij de volgende ronde opnieuw geprobeerd. De body van een issue gaat afgekapt naar het model: het begin en het eind, samen hooguit 12.000 tekens.
+- KTD15. **Het bijhouden zit in `JanitorState`, het beslissen in `MaestroCore`.** Welke issues een tekst nodig hebben, de invoer voor het model, het lezen van het antwoord en het bestand zijn getest in `MaestroCore`. `JanitorState` start de timer en loopt de wachtende issues één voor één af; een nieuwe ronde terwijl er een loopt begint geen tweede.
+- KTD16. **De issue-pane is een `WKWebView` zonder JavaScript in de buitenste split, buiten `PaneLayout`.** Janitor levert het issue als één HTML-document (`janitor show <nr> --html`), dus Maestro tekent de mail niet zelf na. De mail komt van buiten: scripts staan uit en de view navigeert nooit, links gaan naar de standaardbrowser (R108). De pane staat als middelste view in de buitenste split en is geen slot, zodat de indeling op schijf, de shares van de kolommen en de sneltoetsen voor panes blijven zoals ze zijn (R107, R109).
+
 ### Opbouw
 
 De uitkomst van `janitor list --json` is een lijst, leeg als er niets openstaat. Per issue:
@@ -150,6 +168,8 @@ De uitkomst van `janitor close --json <nr>` is één object:
 | `mail` | `trashed`, `none` (geen thread of niet in de inbox) of `failed` |
 | `warning` | de reden bij `mail: failed`, anders leeg |
 
+De uitkomst van `janitor show <nr> --html` is één volledig HTML-document op stdout, met inline stijlen, alles ge-escaped en zonder scripts, met exit-code 0. Een onbekend nummer of een fout geeft een exit-code ongelijk 0.
+
 Een issue openen vanuit de lijst:
 
 ```mermaid
@@ -159,14 +179,13 @@ flowchart TB
   F -->|ja| P[project bij folder: gelijk, anders dichtst erboven, anders nieuw]
   P --> S[project active, starten, tonen, strook open, issue onthouden]
   S --> W[wacht op session-regel bovenste Claude-pane]
-  W --> E{gesprek bovenste pane zonder beurt van HP?}
-  E -->|ja| T[prefill in bovenste pane]
-  E -->|nee| V{kolom vol?}
-  V -->|nee| N[split onder de onderste pane]
+  S --> I[issue-pane tussen shell en Claude, HTML ophalen op de achtergrond]
+  W --> A{één Claude-pane?}
+  A -->|nee| T3[prefill in onderste pane]
+  A -->|ja| E{gesprek zonder beurt van HP?}
+  E -->|ja| T[prefill in die pane]
+  E -->|nee| N[split onder die pane]
   N --> W2[wacht op session-regel nieuwe pane] --> T2[prefill in nieuwe pane]
-  V -->|ja| B{gesprek onderste pane zonder beurt van HP?}
-  B -->|ja| T3[prefill in onderste pane]
-  B -->|nee| M2[melding 'Claude-kolom vol' in de strook]
 ```
 
 Bij een project dat al draait is de `session`-regel van de bovenste pane er meestal al; dan valt het wachten weg.
@@ -199,6 +218,8 @@ Bij een project dat al draait is de `session`-regel van de bovenste pane er mees
 | U4 | Van issue naar project en pane | `Sources/MaestroCore/IssueRouting.swift`, `Sources/MaestroCore/ProjectInfoStore.swift`, `Tests/MaestroCoreTests/IssueRoutingTests.swift`, `Tests/MaestroCoreTests/ProjectInfoStoreTests.swift` | U3 |
 | U5 | Prefill zodra een pane klaar is | `Sources/Maestro/SessionManager.swift`, `Sources/Maestro/TerminalPaneView.swift`, `Sources/Maestro/AppDelegate.swift`, `docs/architecture.md` | - |
 | U6 | De Janitor-tile en de pagina met de lijst | `Sources/Maestro/TilesBarView.swift`, `Sources/Maestro/JanitorPageView.swift`, `Sources/Maestro/MainWindowController.swift`, `Sources/Maestro/AppDelegate.swift`, `Sources/MaestroCore/ProjectStore.swift`, `Tests/MaestroCoreTests/ProjectStoreTests.swift` | U3, U5 |
+| U8 | Uitleg per issue, op de achtergrond, en de regels van twee lagen | `Sources/MaestroCore/JanitorSummary.swift`, `Sources/MaestroCore/JanitorClient.swift`, `Sources/MaestroCore/SummaryWriter.swift`, `Tests/MaestroCoreTests/JanitorSummaryTests.swift`, `Tests/MaestroCoreTests/JanitorClientTests.swift`, `Sources/Maestro/JanitorPageView.swift`, `Sources/Maestro/AppDelegate.swift`, `Sources/Maestro/MainWindowController.swift`, `docs/architecture.md`, `docs/doel.md` | U6, U7 |
+| U9 | De issue-pane naast Claude, en de vereenvoudigde keuze van de pane | `Sources/MaestroCore/JanitorClient.swift`, `Sources/MaestroCore/IssueRouting.swift`, `Tests/MaestroCoreTests/JanitorClientTests.swift`, `Tests/MaestroCoreTests/IssueRoutingTests.swift`, `Sources/Maestro/IssuePaneView.swift`, `Sources/Maestro/MainWindowController.swift`, `Sources/Maestro/JanitorPageView.swift`, `docs/architecture.md`, `docs/doel.md` | U7, U8 |
 | U7 | Een issue openen, en sluiten vanuit de strook | `Sources/Maestro/MainWindowController.swift`, `Sources/Maestro/ProjectStripView.swift`, `docs/architecture.md`, `docs/doel.md` | U2, U4, U6 |
 
 U1 en U2 staan in een andere repo en lopen los van U3 tot en met U5; Maestro bouwt tegen de vorm onder Opbouw, met fixtures. U3 en U5 delen geen bestanden en kunnen parallel, elk in een eigen worktree (zie `docs/solutions/workflow-issues/`). U4 volgt op U3 omdat het type van een issue van U3 is. U5 en U6 schrijven allebei `AppDelegate.swift`, U6 en U7 allebei `MainWindowController.swift`, en U5 en U7 allebei `docs/architecture.md`; daarom staan ze achter elkaar. U7 heeft U2 nodig voor de proef met een echte close; bouwen kan eerder.
@@ -340,7 +361,7 @@ U1 en U2 staan in een andere repo en lopen los van U3 tot en met U5; Maestro bou
 
 - De folder van een issue (R89) is een functie van het issue en de projecten. Het pad van een vondst is meestal een bestand: ligt het binnen de folder van een project, dan is het dichtstbijzijnde project erboven het project van het issue, en speelt de folder verder geen rol. Anders is de folder het projectpad. Geen projectpad, of een pad dat niet bestaat, geeft een reden terug in plaats van een folder.
 - Het project bij een folder (R90) vergelijkt padonderdelen van gestandaardiseerde paden, niet `hasPrefix`: `proj/x` ligt niet boven `proj/xy`. Het langste pad wint; inactive projecten doen mee.
-- De keuze van de pane (R92, R93) is een functie van het aantal Claude-slots, het maximum, en per relevante pane of zijn gesprek een beurt van HP heeft. De uitkomst is één van: bovenste pane, splitsen, onderste pane, kolom vol.
+- De keuze van de pane (R92, R93) is een functie van het aantal Claude-slots en of het gesprek van de bovenste pane een beurt van HP heeft. De uitkomst is één van: bovenste pane, splitsen, onderste pane.
 - De prefilltekst (R91) is één functie.
 - `ProjectInfoStore` krijgt per project een onthouden issue en een melding, in het geheugen, opgeruimd in `forget`. Laden van de lijst vergeet issues die er niet meer in staan (KTD12).
 
@@ -361,9 +382,8 @@ U1 en U2 staan in een andere repo en lopen los van U3 tot en met U5; Maestro bou
 - Security-issue zonder pad van de vondst: het projectpad.
 - Issue zonder projectpad, en issue met `path_exists` onwaar: een reden, geen folder.
 - Pane: één Claude-pane zonder beurt van HP geeft de bovenste pane.
-- Pane: één Claude-pane met beurten geeft splitsen; twee panes, de bovenste met beurten, geeft splitsen.
-- Pane: drie panes, bovenste met beurten, onderste zonder, geeft de onderste pane.
-- Covers AE36. Pane: drie panes, alle met beurten, geeft kolom vol.
+- Pane: één Claude-pane met beurten geeft splitsen.
+- Covers AE36. Pane: twee of drie panes geven de onderste pane, met en zonder beurten in de bovenste.
 - Prefill: nummer `00364` geeft `/janitor 00364 ` met de spatie, zonder regeleinde.
 - Store: een issue onthouden voor een project komt terug voor dat project en niet voor een ander; een tweede issue vervangt het eerste; `forget` ruimt het op.
 - Store: laden van een lijst zonder het onthouden issue vergeet het; met het issue blijft het staan.
@@ -460,8 +480,8 @@ U1 en U2 staan in een andere repo en lopen los van U3 tot en met U5; Maestro bou
 3. `select(_:)` zet het project active, start het en toont het. Draait het daarna niet (de folder is weg en `SessionManager.start` meldde dat al), dan stopt de stroom.
 4. De strook van het project gaat open en het issue wordt onthouden (R95).
 5. Zodra de bovenste Claude-pane klaar is (U5), wordt per KTD10 bepaald of zijn gesprek een beurt van HP heeft, en kiest U4 de pane.
-6. Splitsen gebruikt `sessions.addPane(below:)` onder de onderste Claude-pane; de prefill wacht op de nieuwe pane.
-7. Kolom vol zet de melding in de strook.
+6. Splitsen gebruikt `sessions.addPane(below:)` onder de enige Claude-pane; de prefill wacht op de nieuwe pane.
+7. De onderste pane hergebruiken wacht tot die pane invoer aanneemt.
 
 De strook krijgt in de rij met de links de knop 'Issue <nr> sluiten' en ernaast de rode melding. De knop sluit via `JanitorClient` en is uitgeschakeld zolang dat loopt. Bij 'gesloten' vergeet Maestro het issue; een waarschuwing of fout komt in de melding. Een melding die niet in de rij past wordt afgekapt en staat volledig in de tooltip. `docs/architecture.md` krijgt een hoofdstuk Janitor en de nieuwe bestanden in de tabellen; `docs/doel.md` beschrijft de tile, de lijst en de sluitknop.
 
@@ -476,15 +496,97 @@ De strook krijgt in de rij met de links de knop 'Issue <nr> sluiten' en ernaast 
 - AE33: een issue in een submap van een bestaand project opent dat project en maakt geen nieuw.
 - Een inactive project wordt active en start.
 - Een project dat al draait met een lege bovenste pane krijgt de prefill daar, zonder split.
-- AE36: drie panes met berichten geeft 'Claude-kolom vol' in de strook, en geen tekst in een pane.
+- AE36: drie panes met berichten geeft de prefill in de onderste pane, en `projects.json` houdt drie Claude-slots.
 - Een issue zonder bestaand projectpad geeft een melding op de pagina en opent niets.
 - AE37: de knop in de strook roept de stub aan met `close --json <nr>` en verdwijnt; de pane blijft.
 - AE38: met een stub die `mail: failed` geeft verdwijnt de knop en staat de waarschuwing in de strook.
 - Een stub die `closed: false` geeft: de knop blijft en de fout staat ernaast.
 - Een lange waarschuwing verschuift de strook en de terminals niet.
-- Na 'Claude-kolom vol' een pane sluiten en hetzelfde issue opnieuw openen: de melding is weg en de prefill staat klaar.
+- Twee Claude-panes, beide zonder berichten: de prefill staat in de onderste en er komt geen pane bij.
 - Een issue dat buiten Maestro gesloten is: na het openen van de Janitor-pagina is de knop in de strook weg.
 - Eén proef met de echte `janitor` op een issue dat HP wil sluiten: de melding gaat naar de prullenbak.
+
+### U8. Uitleg per issue, op de achtergrond, en de regels van twee lagen
+
+**Goal:** elk issue in de lijst toont wat er aan de hand is en wat er van HP nodig is, zonder dat HP daarop wacht bij het openen van de pagina.
+
+**Requirements:** R84, R86, R102, R103, R104, R105; KTD14, KTD15.
+
+**Dependencies:** U6, U7.
+
+**Files:** `Sources/MaestroCore/JanitorSummary.swift`, `Sources/MaestroCore/JanitorClient.swift`, `Sources/MaestroCore/SummaryWriter.swift`, `Tests/MaestroCoreTests/JanitorSummaryTests.swift`, `Tests/MaestroCoreTests/JanitorClientTests.swift`, `Sources/Maestro/JanitorPageView.swift`, `Sources/Maestro/AppDelegate.swift`, `Sources/Maestro/MainWindowController.swift`, `docs/architecture.md`, `docs/doel.md`
+
+**Approach:**
+
+- `JanitorClient` krijgt het lezen van één issue (`show <nr> --json`): de body en het aantal keren.
+- De afgeschermde `claude`-aanroep uit `SummaryWriter` wordt één functie die een instructie en invoer krijgt en de tekst teruggeeft; de projectsamenvatting en de uitleg per issue gebruiken hem allebei.
+- `JanitorSummary` is de omschrijving, de actie en het 'laatst bijgewerkt' waarvoor ze gemaakt zijn. Pure functies: welke issues van een lijst een tekst nodig hebben, de invoer voor het model, het lezen van het antwoord, en het bestand lezen, schrijven en opschonen.
+- `JanitorState` leest de lijst bij het starten en elke 15 minuten, en werkt daarna de wachtende issues af (KTD15). Elke nieuwe tekst verschijnt meteen in de pagina.
+- De pagina toont per issue de regel van twee lagen uit R104, met de kopregel (nummer, project of ernst en pad, status, datum, sluitknop) erboven.
+
+**Patterns to follow:** `SummaryWriter.summarise` en `ProjectSummary.read`/`write`; `RunStub` in de tests.
+
+**Execution note:** test-first voor alles in `MaestroCore`. In de gebouwde app met de stub, die ook `show <nr> --json` beantwoordt.
+
+**Test scenarios:**
+
+- Een lijst met drie issues en teksten voor één ervan met hetzelfde 'laatst bijgewerkt': de andere twee hebben een tekst nodig.
+- Een issue met een nieuwer 'laatst bijgewerkt' dan zijn tekst heeft een nieuwe nodig; de oude blijft zichtbaar tot de nieuwe er is.
+- Opschonen: teksten van issues buiten de lijst verdwijnen uit het bestand.
+- Het bestand ontbreekt of is onleesbaar: geen teksten, geen fout.
+- Schrijven en teruglezen geeft dezelfde teksten.
+- Antwoord van het model als JSON met beide velden: omschrijving en actie. Met een codeblok eromheen: ook goed. Zonder JSON, of met een lege omschrijving: mislukt.
+- De invoer bevat het onderwerp, de bron, de status, het aantal keren en de body; een body langer dan de grens houdt zijn begin en zijn eind.
+- De client roept `show <nr> --json` aan en leest body en aantal; een fout geeft geen issue.
+- De aanroep van `claude` voor de uitleg heeft dezelfde afschermende vlaggen als die van de projectsamenvatting, en de projectsamenvatting werkt als voorheen.
+
+**Verification:**
+
+- Na het starten met de stub staat `janitor-summaries.json` in de testmap, zonder dat de pagina geopend is, en de stub kreeg `list --json` en per issue `show <nr> --json`.
+- De pagina toont per issue de twee teksten; een issue zonder tekst toont zijn korte omschrijving.
+- Een tweede start maakt geen nieuwe teksten voor ongewijzigde issues.
+- Een gesloten issue verdwijnt bij de volgende ronde uit het bestand.
+
+### U9. De issue-pane naast Claude, en de vereenvoudigde keuze van de pane
+
+**Goal:** HP leest het issue zelf naast Claude, zoals het in de mail staat, en een klik op een issue zet altijd de prefill klaar.
+
+**Requirements:** R92, R93, R106, R107, R108, R109; KTD16.
+
+**Dependencies:** U7, U8.
+
+**Files:** `Sources/MaestroCore/JanitorClient.swift`, `Sources/MaestroCore/IssueRouting.swift`, `Tests/MaestroCoreTests/JanitorClientTests.swift`, `Tests/MaestroCoreTests/IssueRoutingTests.swift`, `Sources/Maestro/IssuePaneView.swift`, `Sources/Maestro/MainWindowController.swift`, `Sources/Maestro/JanitorPageView.swift`, `docs/architecture.md`, `docs/doel.md`
+
+**Approach:**
+
+- `JanitorClient` krijgt het lezen van één issue als HTML (`show <nr> --html`): het document, of niets bij een fout of lege uitvoer.
+- `IssuePane.choose` volgt R92 en R93: één slot geeft de bovenste pane zonder beurt van HP en anders splitsen; twee of meer slots geven de onderste pane. Alleen het gesprek van de bovenste pane wordt gelezen.
+- `IssuePaneView` is een `NSView` met een kopbalk ('Issue <nr>', projectnaam, sluitknop met tooltip 'Sluit issue') en daaronder een `WKWebView` zonder JavaScript, geladen met `loadHTMLString` zonder basis-URL. De navigation delegate laat alleen het document zelf toe; een klik op een link met `http`, `https` of `mailto` gaat naar `NSWorkspace.shared.open`, elke andere navigatie wordt geweigerd (R108).
+- `MainWindowController` houdt per project de issue-pane bij, in het geheugen. `openIssue` zet hem voordat het project getoond wordt, zodat de panes één keer geplaatst worden, en haalt de HTML op de achtergrond op via `JanitorState`. `placePanes` zet hem als middelste arranged subview van de buitenste split en zet daarna de tweede scheiding volgens R109; de scheiding van de shell-kolom blijft de eerste. De kolommen en hun shares blijven ongemoeid.
+- De sluitknop, een geslaagde close vanuit de strook, stoppen en verwijderen van het project halen de issue-pane weg (R107).
+
+**Patterns to follow:** `show` in `JanitorClient` en `JanitorStub` in de tests; `PaneContainerView` voor een view met eigen knop en frames; `closeIssue(of:)` in `MainWindowController`.
+
+**Execution note:** test-first voor `MaestroCore`. In de gebouwde app met `MAESTRO_SUPPORT` naar een testmap en `MAESTRO_JANITOR` naar de stub, die ook `show <nr> --html` beantwoordt.
+
+**Test scenarios:**
+
+- De client roept `show <nr> --html` aan met een timeout van 15 seconden en geeft het document terug.
+- Een fout, een timeout, lege uitvoer en uitvoer van alleen witruimte geven geen document.
+- Pane: één Claude-pane zonder beurt van HP geeft de bovenste pane; met beurten geeft splitsen.
+- Pane: twee en drie panes geven de onderste pane, met en zonder beurten in de bovenste.
+
+**Verification:**
+
+- Covers AE39. Een issue in een project met één ongebruikte Claude: shell, issue-pane en Claude naast elkaar, de prefill en de focus in Claude, en de stub kreeg `show <nr> --html`.
+- Een issue in een project met één gebruikte Claude: de issue-pane in het midden en rechts twee Claude-panes, de prefill in de onderste.
+- Covers AE36. Een issue in een project met twee Claude-panes: de onderste krijgt de prefill en er komt geen pane bij.
+- De sluitknop van de issue-pane geeft de twee kolommen terug; de knop in de strook blijft.
+- Een tweede issue in hetzelfde project vervangt de inhoud van de issue-pane.
+- Sluiten via de strook en stoppen van het project halen de issue-pane weg.
+- Een issue dat de stub niet kent toont 'Het issue kon niet geladen worden'.
+- In een venster van 900 punten breed zijn de drie kolommen bruikbaar.
+- De `<script>`-tekst uit de mail staat als tekst in beeld en wordt niet uitgevoerd.
 
 ---
 
@@ -493,13 +595,13 @@ De strook krijgt in de rij met de links de knop 'Issue <nr> sluiten' en ernaast 
 - Janitor-repo: `uv run pytest` slaagt. Geen test raakt Gmail of de echte `issues/`.
 - `swift build` slaagt zonder waarschuwingen in eigen code.
 - `swift test` slaagt, zonder netwerk en zonder een echte aanroep van `janitor` of `claude`. Alle nieuwe logica in `MaestroCore` heeft tests.
-- `scripts/build-app.sh` bouwt `build/Maestro.app`. De Verification-lijsten van U5, U6 en U7 zijn doorlopen in die app, met `MAESTRO_SUPPORT` naar een testmap en `MAESTRO_JANITOR` naar een stub. Ze dekken AE32 tot en met AE38.
+- `scripts/build-app.sh` bouwt `build/Maestro.app`. De Verification-lijsten van U5, U6, U7 en U9 zijn doorlopen in die app, met `MAESTRO_SUPPORT` naar een testmap en `MAESTRO_JANITOR` naar een stub. Ze dekken AE32 tot en met AE39.
 - De proef uit U5 is gedaan en de uitkomst staat in `docs/architecture.md`.
 - Eén echte close, door HP gekozen, bewijst R98 van begin tot eind.
 
 ## Definition of Done
 
-- Elke requirement R82 tot en met R101 is terug te vinden in een geslaagde test of een afgevinkt verificatiepunt.
+- Elke requirement R82 tot en met R109 is terug te vinden in een geslaagde test of een afgevinkt verificatiepunt.
 - `janitor list` zonder `--json` en `janitor close` zonder `--json` gedragen zich voor bestaande aanroepers als voorheen, op het weggooien van de mail na.
 - `docs/architecture.md` en `docs/doel.md` beschrijven de tile, de lijst, de prefill en het sluiten. De architectuur van Janitor en de skill `janitor` noemen `list --json`, `close --json` en het weggooien van de mail. De skill accepteert de folders die Maestro onder R89 en R90 opent.
 - Fixtures en documentatie bevatten geen echte klantnamen, mailadressen of thread-id's.

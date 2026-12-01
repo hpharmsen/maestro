@@ -16,6 +16,10 @@ public struct ProjectInfo: Equatable, Sendable {
     private var infos: [Project.ID: ProjectInfo] = [:]
     /// The projects whose strip HP closed; not stored, so every start of the app opens them all.
     private var closed: Set<Project.ID> = []
+    /// The number of the Janitor issue that was last opened in a project; not stored.
+    private var issues: [Project.ID: String] = [:]
+    /// The line the strip of a project shows about its issue; not stored.
+    private var messages: [Project.ID: String] = [:]
     /// The projects that wait for a summary and the one whose summary is being made.
     public private(set) var queue = SummaryQueue()
 
@@ -93,6 +97,36 @@ public struct ProjectInfo: Equatable, Sendable {
         selected != nil && isOpen && appInFront
     }
 
+    // MARK: The issue of a project
+
+    /// The number of the issue that was last opened in a project from the list, while it is open.
+    public func issue(_ id: Project.ID) -> String? { issues[id] }
+
+    /// The line about the issue of a project, until the next issue is opened or closed in it.
+    public func message(_ id: Project.ID) -> String? { messages[id] }
+
+    /// An issue was opened in a project; its old message goes.
+    public func rememberIssue(_ issue: String, for id: Project.ID) {
+        issues[id] = issue
+        messages[id] = nil
+    }
+
+    /// The issue of a project was closed; its old message goes.
+    public func forgetIssue(for id: Project.ID) {
+        issues[id] = nil
+        messages[id] = nil
+    }
+
+    /// Sets the message of a project, or clears it with nil.
+    public func setMessage(_ message: String?, for id: Project.ID) { messages[id] = message }
+
+    /// The list was loaded: an issue that is no longer in it was closed elsewhere and is forgotten,
+    /// with the message about it.
+    public func issuesLoaded(_ open: some Sequence<String>) {
+        let open = Set(open)
+        for (id, issue) in issues where !open.contains(issue) { forgetIssue(for: id) }
+    }
+
     // MARK: Summaries
 
     /// A project went from running to active: after the wait its summary is brought up to date.
@@ -126,6 +160,8 @@ public struct ProjectInfo: Equatable, Sendable {
         ProjectSummary.delete(for: id, in: supportFolder)
         infos[id] = nil
         closed.remove(id)
+        issues[id] = nil
+        messages[id] = nil
         queue.remove(id)
     }
 

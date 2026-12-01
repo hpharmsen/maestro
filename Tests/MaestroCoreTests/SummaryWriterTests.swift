@@ -406,6 +406,49 @@ private func missingFixedPathAndSilentShellGiveNoPath(answer: Result<String, Sub
     #expect(stub.calls.count == 1)
 }
 
+// MARK: - The path of any program
+
+@Test func variableWinsOverTheFixedPath() async throws {
+    let file = try makeTempDir().appendingPathComponent("janitor")
+    try Data().write(to: file)
+    let stub = RunStub()
+    let path = await Subprocess.path(of: "janitor", fixedPath: file.path, variable: "MAESTRO_VOORBEELD",
+                                     environment: ["MAESTRO_VOORBEELD": "/voorbeeld/stub/janitor"], run: stub.run)
+    #expect(path == "/voorbeeld/stub/janitor")
+    #expect(stub.calls.isEmpty)
+}
+
+@Test(arguments: [[:], ["MAESTRO_VOORBEELD": ""], ["MAESTRO_ANDERS": "/voorbeeld/stub/janitor"]])
+private func unsetOrEmptyVariableGivesTheFixedPathThatExists(environment: [String: String]) async throws {
+    let file = try makeTempDir().appendingPathComponent("janitor")
+    try Data().write(to: file)
+    let stub = RunStub()
+    let path = await Subprocess.path(of: "janitor", fixedPath: file.path, variable: "MAESTRO_VOORBEELD",
+                                     environment: environment, run: stub.run)
+    #expect(path == file.path)
+    #expect(stub.calls.isEmpty)
+}
+
+@Test func withoutVariableAndFixedPathTheShellIsAskedForTheProgram() async throws {
+    let missing = try makeTempDir().appendingPathComponent("janitor").path
+    let stub = RunStub()
+    stub.answer = .success("Voorbeeld van een welkomstregel\n/voorbeeld/elders/janitor\n")
+    let path = await Subprocess.path(of: "janitor", fixedPath: missing, variable: "MAESTRO_VOORBEELD", environment: [:],
+                                     run: stub.run)
+    #expect(path == "/voorbeeld/elders/janitor")
+    #expect(stub.calls.count == 1)
+    #expect(stub.calls.first?.program == "/bin/zsh")
+    #expect(stub.calls.first?.arguments == ["-lic", "command -v janitor"])
+    #expect(stub.calls.first?.timeout == 10)
+}
+
+@Test func programThatIsNowhereGivesNoPath() async throws {
+    let missing = try makeTempDir().appendingPathComponent("janitor").path
+    let stub = RunStub()
+    stub.answer = .failure(.failed(exitCode: 1, output: ""))
+    #expect(await Subprocess.path(of: "janitor", fixedPath: missing, environment: [:], run: stub.run) == nil)
+}
+
 // MARK: - The conversations of the panes
 
 private let sessionA = "0b6c7c1e-1111-4a8e-9a55-000000000001", sessionB = "0b6c7c1e-2222-4a8e-9a55-000000000002"

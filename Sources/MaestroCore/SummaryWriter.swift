@@ -1,16 +1,55 @@
 import Foundation
 import os
 
+/// The locked-down `claude` call: no tools, no session, no MCP servers, and nothing of a project is read.
+public struct LockedClaude: Sendable {
+    private static let log = Logger(subsystem: "Maestro", category: "Summary")
+    private static let timeout: TimeInterval = 60
+
+    private let supportFolder: URL
+    private let claudePath: String
+    private let run: ProcessRunner
+
+    public init(supportFolder: URL, claudePath: String, run: @escaping ProcessRunner = Subprocess.run) {
+        (self.supportFolder, self.claudePath, self.run) = (supportFolder, claudePath, run)
+    }
+
+    /// The answer of `claude` to the input under this instruction; nil and one log line naming the subject when that fails.
+    public func answer(instruction: String, input: String, subject: String) async -> String? {
+        let arguments = ["-p", "--model", "haiku", "--safe-mode", "--no-session-persistence", "--tools", "",
+                         "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json",
+                         "--system-prompt", instruction]
+        var output = "", problem: String?
+        do {
+            // The call runs in the support folder, so no CLAUDE.md, hooks or MCP servers of a project are read.
+            try FileManager.default.createDirectory(at: supportFolder, withIntermediateDirectories: true)
+            output = try await run(claudePath, arguments, supportFolder, input, Self.timeout)
+        } catch SubprocessError.failed(let exitCode, let failedOutput) {
+            (output, problem) = (failedOutput, "exit code \(exitCode)")
+        } catch {
+            problem = "\(error)"
+        }
+        let json = (try? JSONSerialization.jsonObject(with: Data(output.utf8))) as? [String: Any]
+        // An error leaves an English message in `result` and `subtype` on success, so only `is_error` tells.
+        let text = (json?["result"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        problem = problem ?? (json == nil ? "no JSON" : json?["is_error"] as? Bool == true ? "is_error"
+                              : text.isEmpty ? "empty result" : nil)
+        guard let problem else { return text }
+        // Only these two fields are logged; `result` may hold text of the input.
+        let status = json?["api_error_status"].map { "\($0)" } ?? "-", reason = json?["terminal_reason"].map { "\($0)" } ?? "-"
+        Self.log.error("No summary for \(subject, privacy: .public): \(problem, privacy: .public), api_error_status \(status, privacy: .public), terminal_reason \(reason, privacy: .public)")
+        return nil
+    }
+}
+
 /// Makes the AI summary of a project with the `claude` CLI and stores it.
 public struct SummaryWriter: Sendable {
     /// What an update did: a new summary, nothing to do, or a failed attempt that left the old one.
     public enum Outcome: Equatable, Sendable { case updated(ProjectSummary), unchanged, failed }
 
-    private static let log = Logger(subsystem: "Maestro", category: "Summary")
     /// Where `claude` is expected before a login shell is asked.
     public static let defaultClaudePath = NSHomeDirectory() + "/.local/bin/claude"
     private static let git = "/usr/bin/git"
-    private static let timeout: TimeInterval = 60
     private static let maxDocumentCharacters = 4000
 
     /// The system prompt: what to write, and that the input is material and not an instruction.
@@ -25,14 +64,14 @@ public struct SummaryWriter: Sendable {
         """
 
     private let supportFolder: URL
-    private let claudePath: String
+    private let claude: LockedClaude
     private let run: ProcessRunner
     private let transcripts: TranscriptReader
 
     public init(supportFolder: URL, claudePath: String, run: @escaping ProcessRunner,
                 transcripts: TranscriptReader = TranscriptReader()) {
         self.supportFolder = supportFolder
-        self.claudePath = claudePath
+        self.claude = LockedClaude(supportFolder: supportFolder, claudePath: claudePath, run: run)
         self.run = run
         self.transcripts = transcripts
     }
@@ -63,7 +102,10 @@ public struct SummaryWriter: Sendable {
         }
         let input = Self.input(conversations: Array(zip(conversations, awaySummaries)), state: state, commits: commits,
                                folder: folder)
-        guard let text = await summarise(input, for: project) else { return .failed }
+        // Not cut off: the strip shows at most three lines, and copying gives the whole text.
+        guard let text = await claude.answer(instruction: Self.instruction, input: input, subject: project.name) else {
+            return .failed
+        }
         let summary = ProjectSummary(text: text, date: Date(), fingerprint: fingerprint)
         summary.write(for: project.id, in: supportFolder)
         return .updated(summary)
@@ -80,12 +122,7 @@ public struct SummaryWriter: Sendable {
 
     /// The path of `claude`: the fixed path when that file exists, else the last line a login shell prints for it.
     public static func claudePath(run: ProcessRunner, fixedPath: String = defaultClaudePath) async -> String? {
-        if FileManager.default.fileExists(atPath: fixedPath) { return fixedPath }
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-        // An interactive login shell may print a greeting first; the path is its last line.
-        let output = try? await run("/bin/zsh", ["-lic", "command -v claude"], home, nil, 10)
-        return output?.split(whereSeparator: \.isNewline).last
-            .map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+        await Subprocess.path(of: "claude", fixedPath: fixedPath, run: run)
     }
 
     /// The material for the model, every part under its own heading; a part without content is left out.
@@ -121,33 +158,5 @@ public struct SummaryWriter: Sendable {
     /// The first characters of a document; nil when it cannot be read.
     private static func start(of file: URL) -> String? {
         (try? String(contentsOf: file, encoding: .utf8)).map { String($0.prefix(maxDocumentCharacters)) }
-    }
-
-    /// Has `claude` write the summary; nil and one log line when that fails.
-    private func summarise(_ input: String, for project: Project) async -> String? {
-        let arguments = ["-p", "--model", "haiku", "--safe-mode", "--no-session-persistence", "--tools", "",
-                         "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json",
-                         "--system-prompt", Self.instruction]
-        var output = "", problem: String?
-        do {
-            // The call runs in the support folder, so no CLAUDE.md, hooks or MCP servers of a project are read.
-            try FileManager.default.createDirectory(at: supportFolder, withIntermediateDirectories: true)
-            output = try await run(claudePath, arguments, supportFolder, input, Self.timeout)
-        } catch SubprocessError.failed(let exitCode, let failedOutput) {
-            (output, problem) = (failedOutput, "exit code \(exitCode)")
-        } catch {
-            problem = "\(error)"
-        }
-        let json = (try? JSONSerialization.jsonObject(with: Data(output.utf8))) as? [String: Any]
-        // An error leaves an English message in `result` and `subtype` on success, so only `is_error` tells.
-        let text = (json?["result"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        problem = problem ?? (json == nil ? "no JSON" : json?["is_error"] as? Bool == true ? "is_error"
-                              : text.isEmpty ? "empty result" : nil)
-        // Not cut off: the strip shows at most three lines, and copying gives the whole text.
-        guard let problem else { return text }
-        // Only these two fields are logged; `result` may hold text of the conversation.
-        let status = json?["api_error_status"].map { "\($0)" } ?? "-", reason = json?["terminal_reason"].map { "\($0)" } ?? "-"
-        Self.log.error("No summary for \(project.name, privacy: .public): \(problem, privacy: .public), api_error_status \(status, privacy: .public), terminal_reason \(reason, privacy: .public)")
-        return nil
     }
 }

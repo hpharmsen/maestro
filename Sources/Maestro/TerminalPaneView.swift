@@ -110,12 +110,16 @@ final class TerminalPaneView: LocalProcessTerminalView {
         guard !selectionActive else { return }
         if !request.isExplicit, let command = spec.slashCommand(request.link) { return send(txt: command) }
         if !request.isExplicit, let shellPane, let command = spec.executableCommand(request.link) {
-            shellPane.send(txt: command)
-            window?.makeFirstResponder(shellPane)
-            return
+            return shellPane.prefill(command)
         }
         let isRelativeToPane = !request.isExplicit && !reportsDirectory
         request.openDefault(isRelativeToPane ? spec.resolvedLink(request.link) : nil)
+    }
+
+    /// Puts text on the prompt, without Enter, and takes the focus.
+    func prefill(_ text: String) {
+        send(txt: text)
+        window?.makeFirstResponder(self)
     }
 
     /// Starts the process of the spec; a new spec restarts the pane under a new pane id.

@@ -40,6 +40,20 @@ public enum Subprocess {
         }
     }
 
+    /// The path of a program: the environment variable when it is set, else the fixed path when that file exists,
+    /// else the last line a login shell prints for it.
+    public static func path(of program: String, fixedPath: String, variable: String? = nil,
+                            environment: [String: String] = ProcessInfo.processInfo.environment,
+                            run: ProcessRunner) async -> String? {
+        if let variable, let path = environment[variable], !path.isEmpty { return path }
+        if FileManager.default.fileExists(atPath: fixedPath) { return fixedPath }
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        // An interactive login shell may print a greeting first; the path is its last line.
+        let output = try? await run("/bin/zsh", ["-lic", "command -v \(program)"], home, nil, 10)
+        return output?.split(whereSeparator: \.isNewline).last
+            .map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     /// One running process and the task that waits for it; the lock guards every stored property.
     private final class Execution: @unchecked Sendable {
         private let lock = NSLock()
