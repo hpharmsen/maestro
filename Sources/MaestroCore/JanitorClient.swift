@@ -36,6 +36,23 @@ public struct JanitorCloseResult: Decodable, Equatable, Sendable {
     }
 }
 
+/// What Maestro reads of `janitor show --json`: the text of one issue and how often it came in.
+public struct JanitorIssueDetail: Decodable, Equatable, Sendable {
+    public var body: String
+    public var count: Int
+
+    private enum CodingKeys: String, CodingKey { case body, count }
+
+    public init(body: String, count: Int = 1) { (self.body, self.count) = (body, count) }
+
+    /// The body is required, a missing count is one.
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(body: try fields.decode(String.self, forKey: .body),
+                  count: try fields.decodeIfPresent(Int.self, forKey: .count) ?? 1)
+    }
+}
+
 /// Reads and closes the issues of Janitor through its CLI, never through its files.
 public struct JanitorClient: Sendable {
     public static let defaultPath = "/usr/local/bin/janitor"
@@ -74,6 +91,12 @@ public struct JanitorClient: Sendable {
             throw JanitorError(message: "janitor gaf geen leesbare lijst")
         }
         return issues
+    }
+
+    /// The body and the count of one issue; nil when Janitor does not give it.
+    public func show(_ id: String) async -> JanitorIssueDetail? {
+        guard let output = try? await call(["show", id, "--json"], timeout: 15) else { return nil }
+        return try? JSONDecoder().decode(JanitorIssueDetail.self, from: Data(output.utf8))
     }
 
     /// Closes an issue; a failure is a result that is not closed, with the reason in `error`.
