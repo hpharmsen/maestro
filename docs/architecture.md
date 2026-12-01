@@ -74,7 +74,7 @@ flowchart LR
 1. `SessionManager` starts Claude through `zsh -lic` with the command in `LaunchSpec.claudeCommand`. The environment carries `MAESTRO_PANE` (a new id for every start), `MAESTRO_EVENTS` and `MAESTRO_SETTINGS`.
 2. Claude reads the hooks from `--settings "$MAESTRO_SETTINGS"`. These are merged with the hooks in `~/.claude/settings.json`, which stays untouched.
 3. Every state hook is `echo "$MAESTRO_PANE <state>" >> "$MAESTRO_EVENTS"`. The `SessionStart` hook writes `$MAESTRO_PANE session <session-id>`, with the `session_id` it reads with `sed` from the JSON on standard input; without one it writes nothing.
-4. `AppDelegate` watches the events file with a `DispatchSource` on the main queue. A state line goes to `AttentionTracker`, a session line to `SessionManager`, which stores the conversation in the slot of that pane. After every round the window redraws the marks of the visible panes.
+4. `AppDelegate` watches the events file with a `DispatchSource` on the main queue. A state line goes to `AttentionTracker`, a session line to `SessionManager`, which stores the conversation in the slot of that pane and runs the work that waited for that pane. After every round the window redraws the marks of the visible panes.
 5. The tracker is `@Observable`; the tiles bar redraws by itself. A pane that goes from busy to waiting plays the Glass sound.
 
 A line with a pane id the tracker does not know is ignored. That covers late hooks of a stopped session.
@@ -121,6 +121,15 @@ Known gaps:
 - `--continue` gives a session line with A: the newest conversation with messages. The empty B of the `/clear` is skipped.
 
 So after a `/clear` without any message the remembered conversation is the empty B, and a restart resumes B, which is the same as a fresh start.
+
+### When a pane takes input, as observed with Claude Code 2.1.319
+
+The session line of a pane is the sign that Claude takes input there. `SessionManager.whenReady` runs work with the conversation of the pane at that line, once, or at once when the line was already seen; `prefill` puts text on the prompt without Enter and gives the pane the focus. A pane that stops forgets its conversation and the work that waited. In the built app, with a test support folder:
+
+- In a folder Claude trusts (a trusted parent folder counts), `--continue` without a conversation fell back to a fresh start and the session line came 2.0 seconds after the start of the pane. The screen then still showed only `No conversation found to continue`; text sent at that moment was on the prompt once the interface was drawn, not submitted: no `UserPromptSubmit` followed.
+- In a folder Claude has never seen, the trust dialog came up and no session line appeared while it was open, 16 seconds in one run and 30 in another. The session line came 0.7 seconds after the dialog was confirmed, and text sent at that line was on the prompt in the same way. So work that waits for the session line never types into the trust dialog.
+- The trust dialog opens with `No, exit` selected, so a bare Enter there ends Claude.
+- A `/clear` in that pane gave a second session line with a new id. `SessionManager` then knows the new conversation, and nothing was typed again.
 
 ### Three ways a Claude starts
 

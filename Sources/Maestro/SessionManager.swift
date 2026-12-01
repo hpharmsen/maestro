@@ -9,6 +9,10 @@ import SwiftTerm
     private let eventsPath: String
     private let settingsPath: String
     private var columns: [Project.ID: [PaneKind: [TerminalPaneView]]] = [:]
+    /// The conversation of every running pane whose session line was seen: Claude takes input there.
+    private var conversations: [PaneID: String] = [:]
+    /// Work that waits for the session line of a pane.
+    private var waiting: [PaneID: (String) -> Void] = [:]
     /// Called after a pane was added or closed, with the project and the pane that should get the focus.
     var onPanesChanged: ((Project.ID, TerminalPaneView?) -> Void)?
 
@@ -94,16 +98,30 @@ import SwiftTerm
         return true
     }
 
-    /// Remembers the conversation of the pane that reported it; a pane that is no longer running is ignored.
+    /// Remembers the conversation of the pane that reported it and runs the work that waited for it;
+    /// a pane that is no longer running is ignored.
     func remember(conversation: String, of pane: PaneID) {
-        for (id, column) in columns {
-            guard let index = column[.claude]?.firstIndex(where: { $0.spec.pane == pane }) else { continue }
-            var layout = layout(of: id)
-            guard layout.setConversation(conversation, at: PaneRef(kind: .claude, index: index)),
-                  layout != self.layout(of: id) else { return }
-            return store.setPanes(layout, for: id)
+        guard let view = view(of: pane), case let (id, ref)? = locate(view) else { return }
+        var layout = layout(of: id)
+        if layout.setConversation(conversation, at: ref), layout != self.layout(of: id) {
+            store.setPanes(layout, for: id)
         }
+        // A line that arrives after the process ended still names the conversation to resume, but nothing is ready.
+        guard view.process.running else { return }
+        conversations[pane] = conversation
+        // Removed before it runs, so a later session line of the pane (/clear) runs nothing.
+        waiting.removeValue(forKey: pane)?(conversation)
     }
+
+    /// Runs the work with the conversation of the pane once Claude takes input there: now when its session
+    /// line was seen, otherwise at that line. A pane that stops first drops the work.
+    func whenReady(_ pane: PaneID, run work: @escaping (String) -> Void) {
+        if let conversation = conversations[pane] { return work(conversation) }
+        if view(of: pane)?.process.running == true { waiting[pane] = work }
+    }
+
+    /// Puts text on the prompt of a pane, without Enter, and gives the pane the focus.
+    func prefill(_ text: String, in pane: PaneID) { view(of: pane)?.prefill(text) }
 
     /// Stops every session of a project and makes it active; the layout stays in the store.
     func stop(_ id: Project.ID) {
@@ -115,6 +133,8 @@ import SwiftTerm
     func stopAll() {
         let pids = columns.values.flatMap { $0.values.joined() }.filter(\.process.running).map(\.process.shellPid)
         columns.removeAll()
+        conversations.removeAll()
+        waiting.removeAll()
         pids.forEach { kill($0, SIGHUP) }
         guard !pids.isEmpty else { return }
         usleep(500_000)
@@ -139,6 +159,17 @@ import SwiftTerm
         tracker.register(view.spec.pane, kind: view.spec.kind, project: project)
     }
 
+    private func view(of pane: PaneID) -> TerminalPaneView? {
+        columns.values.lazy.flatMap { $0.values.joined() }.first { $0.spec.pane == pane }
+    }
+
+    /// Forgets a pane whose process is gone, with the work that waited for it.
+    private func retire(_ pane: PaneID) {
+        tracker.unregister(pane)
+        conversations[pane] = nil
+        waiting[pane] = nil
+    }
+
     /// Points every pane of the project to the top shell, where a clicked script lands.
     private func linkShell(of id: Project.ID) {
         let shell = panes(of: id, kind: .shell).first
@@ -147,7 +178,7 @@ import SwiftTerm
 
     /// Stops the process of a pane that left its column.
     private func hangUp(_ view: TerminalPaneView) {
-        tracker.unregister(view.spec.pane)
+        retire(view.spec.pane)
         view.onRestart = nil
         guard view.process.running else { return }
         let pid = view.process.shellPid
@@ -165,7 +196,7 @@ import SwiftTerm
         guard let view = source as? TerminalPaneView, case let (id, ref)? = locate(view) else { return }
         // An extra pane closes right away (KTD10).
         if panes(of: id, kind: ref.kind).count > 1 { closePane(view); return }
-        tracker.unregister(view.spec.pane)
+        retire(view.spec.pane)
         let restart = { [weak self, weak view] in
             guard let self, let view, let project = store.project(id), case let (_, ref)? = locate(view) else { return }
             launch(view, in: id, spec: spec(ref.kind, project, ref: ref, in: layout(of: id)))
