@@ -571,7 +571,7 @@ private let openHandoff = "| Taak | Status |\n|---|---|\n| De strook bouwen | to
     #expect(fixture.info.issue(a.id) == "00364")
     #expect(fixture.info.issue(b.id) == nil)
     #expect(fixture.info.issue(c.id) == "00364")
-    #expect(fixture.info.message(b.id) == "mail niet weggegooid: token verlopen")
+    #expect(fixture.info.message(b.id) == nil)
     fixture.info.issuesLoaded([])
     #expect(fixture.info.issue(a.id) == nil)
     #expect(fixture.info.issue(c.id) == nil)
