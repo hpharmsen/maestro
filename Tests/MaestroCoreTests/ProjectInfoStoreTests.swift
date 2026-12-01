@@ -655,3 +655,13 @@ private let openHandoff = "| Taak | Status |\n|---|---|\n| De strook bouwen | to
     #expect(!fixture.info.info(a.id).summaryFailed)
     #expect(fixture.stored(a)?.text == goodText)
 }
+
+@MainActor @Test func anIssueClosedElsewhereTakesItsMessageAlong() throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a")
+    fixture.info.rememberIssue("00364", for: a.id)
+    fixture.info.setMessage("Issue 00364 is niet gesloten: time-out", for: a.id)
+    fixture.info.issuesLoaded([])
+    #expect(fixture.info.issue(a.id) == nil)
+    #expect(fixture.info.message(a.id) == nil)
+}
