@@ -2,10 +2,15 @@ import MaestroCore
 import SwiftUI
 
 /// What the Janitor page shows, and whether it is in view; the bar reads it for the mark of the Janitor tile (KTD7).
+/// It also keeps the list and the summary per issue up to date in the background (KTD15).
 @MainActor @Observable final class JanitorState {
+    private static let interval: Duration = .seconds(15 * 60)
+
     var isShown = false
-    /// The open issues of the last round that succeeded; nil before the first one and after a failed one.
+    /// The open issues of the last round that succeeded; nil before the first one and after a failed one of the page.
     private(set) var issues: [JanitorIssue]?
+    /// What is wrong and what HP has to do, by the number of the issue (R102).
+    private(set) var summaries: [String: JanitorSummary]
     private(set) var isLoading = false
     /// Why the last round gave no list, as one line (R88).
     private(set) var loadError: String?
@@ -15,13 +20,35 @@ import SwiftUI
     private(set) var busy: Set<String> = []
 
     private let info: ProjectInfoStore
+    private let supportFolder: URL
     private let find: () async throws -> JanitorClient
     private var client: JanitorClient?
+    private var claude: LockedClaude?
     /// Counts the rounds, so a late answer of an earlier round never overwrites a newer one.
     private var round = 0
+    private var timer: Task<Void, Never>?
+    /// The round that writes the missing summaries; there is never a second one (KTD15).
+    private var summarising: Task<Void, Never>?
 
-    init(info: ProjectInfoStore, find: @escaping () async throws -> JanitorClient) {
-        (self.info, self.find) = (info, find)
+    init(info: ProjectInfoStore, supportFolder: URL, find: @escaping () async throws -> JanitorClient) {
+        (self.info, self.supportFolder, self.find) = (info, supportFolder, find)
+        summaries = JanitorSummary.read(in: supportFolder)
+    }
+
+    /// Reads the list now and every 15 minutes from here on (R84).
+    func start() {
+        timer = Task {
+            while !Task.isCancelled {
+                await load(inBackground: true)
+                try? await Task.sleep(for: Self.interval)
+            }
+        }
+    }
+
+    /// Ends the background work; a running `claude` call ends with it.
+    func stop() {
+        timer?.cancel()
+        summarising?.cancel()
     }
 
     /// Puts the page in view with a fresh list (R84); the message of the previous visit goes.
@@ -31,8 +58,9 @@ import SwiftUI
         Task { await load() }
     }
 
-    /// Reads the list; the rows of the previous round stay in view meanwhile.
-    func load() async {
+    /// Reads the list; the rows of the previous round stay in view meanwhile. A background round that fails
+    /// leaves a list that is there in place.
+    func load(inBackground: Bool = false) async {
         round += 1
         let current = round
         isLoading = true
@@ -44,10 +72,54 @@ import SwiftUI
         }
         guard current == round else { return }
         isLoading = false
-        issues = try? outcome.get()
-        if case .failure(let error) = outcome { loadError = error.localizedDescription } else { loadError = nil }
+        switch outcome {
+        case .success(let loaded): (issues, loadError) = (loaded, nil)
+        case .failure where inBackground && issues != nil: return
+        case .failure(let error): (issues, loadError) = (nil, error.localizedDescription)
+        }
+        guard let issues else { return }
         // An issue that left the list was closed elsewhere (KTD12).
-        if let issues { info.issuesLoaded(issues.map(\.id)) }
+        info.issuesLoaded(issues.map(\.id))
+        let kept = JanitorSummary.pruned(summaries, to: issues)
+        if kept.count != summaries.count {
+            summaries = kept
+            JanitorSummary.write(kept, in: supportFolder)
+        }
+        summarise()
+    }
+
+    /// Writes the missing summaries one issue at a time, each stored and shown at once (R103).
+    private func summarise() {
+        guard summarising == nil else { return }
+        summarising = Task {
+            defer { summarising = nil }
+            // Without `claude` or `janitor` there is nothing to try; the next load starts a new round.
+            guard let claude = await lockedClaude(), let client = try? await janitor() else { return }
+            var failed: Set<String> = []
+            // Asks the list again after every issue, so a load during the round is picked up; a failed issue waits for the next round.
+            while !Task.isCancelled, let issue = JanitorSummary.pending(issues ?? [], summaries: summaries)
+                .first(where: { !failed.contains($0.id) }) {
+                let summary = await JanitorSummary.make(for: issue, client: client, claude: claude)
+                guard !Task.isCancelled else { return }
+                guard let summary else {
+                    failed.insert(issue.id)
+                    continue
+                }
+                // The issue may have left the list while its summary was made.
+                guard issues?.contains(where: { $0.id == issue.id }) == true else { continue }
+                summaries[issue.id] = summary
+                JanitorSummary.write(summaries, in: supportFolder)
+            }
+        }
+    }
+
+    /// The locked-down `claude`, searched once and again after a failed search.
+    private func lockedClaude() async -> LockedClaude? {
+        if claude == nil {
+            claude = await SummaryWriter.claudePath(run: Subprocess.run)
+                .map { LockedClaude(supportFolder: supportFolder, claudePath: $0) }
+        }
+        return claude
     }
 
     /// Marks an issue as busy for an action on it and clears the old message; false when one already runs.
@@ -96,12 +168,13 @@ extension JanitorCloseResult {
     }
 }
 
-/// The page with the open Janitor issues, in the place of the strip and the panes (R83).
+/// The page with the open Janitor issues, in the place of the strip and the panes (R83). Every colour follows
+/// the appearance of the view, so the page reads in light and in dark.
 struct JanitorPageView: View {
-    private static let ink = Color(hex: "#24292F")
-    private static let gray = Color(hex: "#6E7781")
-    private static let red = Color(hex: "#CF222E")
-    private static let line = Color(hex: "#D0D7DE")
+    private static let red = adaptive(light: "#CF222E", dark: "#FF7B72")
+    private static let line = Color(nsColor: .separatorColor)
+    /// The widest the text of the list gets, so a line stays readable in a wide window.
+    private static let readingWidth: CGFloat = 900
 
     let state: JanitorState
     unowned let actions: MainWindowController
@@ -113,17 +186,17 @@ struct JanitorPageView: View {
                 if let issues = state.issues {
                     let groups = JanitorIssue.groups(issues)
                     group("Fouten", groups.errors, empty: "Geen fouten open")
-                    group("Security", groups.security, empty: "Geen security-issues open")
+                    group("Security", groups.security, empty: "Geen security-issues open").padding(.top, 24)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .frame(maxWidth: Self.readingWidth, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .font(.system(size: 12))
-        .foregroundStyle(Self.ink)
-        .background(Color.white)
-        .environment(\.colorScheme, .light)
+        .font(.system(size: 14))
+        .foregroundStyle(.primary)
+        .background(Color(nsColor: .textBackgroundColor))
     }
 
     /// The lines above the list: what the last action said, why there is no list, that it loads or that nothing is open.
@@ -134,88 +207,146 @@ struct JanitorPageView: View {
             }
             // Always one line high, so the list does not jump when loading ends.
             Text(state.isLoading ? "Laden…" : state.issues?.isEmpty == true ? "Er staat niets open." : "")
-            .foregroundStyle(Self.gray)
-            .frame(height: IssueRow.height)
+                .foregroundStyle(.secondary)
+                .frame(height: 20)
         }
     }
 
-    /// One heading with its rows, or one gray line without issues.
-    @ViewBuilder private func group(_ title: String, _ issues: [JanitorIssue], empty: String) -> some View {
-        Text(title)
-            .font(.system(size: 13, weight: .semibold))
-            .padding(.top, 10)
-            .padding(.bottom, 4)
-        Rectangle().fill(Self.line).frame(height: 1)
-        if issues.isEmpty {
-            Text(empty).foregroundStyle(Self.gray).frame(height: IssueRow.height).padding(.horizontal, IssueRow.inset)
-        }
-        ForEach(issues) { issue in
-            IssueRow(issue: issue, isBusy: state.busy.contains(issue.id),
-                     open: { actions.openIssue(issue) }, close: { state.close(issue.id) })
+    /// One heading with the number of issues behind it and its rows, or one gray line without issues.
+    private func group(_ title: String, _ issues: [JanitorIssue], empty: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title).font(.system(size: 16, weight: .semibold))
+                Text("\(issues.count)").font(.system(size: 14)).monospacedDigit().foregroundStyle(.secondary)
+            }
+            .padding(.bottom, 8)
+            Rectangle().fill(Self.line).frame(height: 1)
+            if issues.isEmpty {
+                Text(empty).foregroundStyle(.secondary).padding(.vertical, 10)
+            }
+            ForEach(issues) { issue in
+                IssueRow(issue: issue, summary: state.summaries[issue.id], isBusy: state.busy.contains(issue.id),
+                         open: { actions.openIssue(issue) }, close: { state.close(issue.id) })
+            }
         }
     }
 
-    /// One issue: clickable over its whole width, lit under the pointer, with the close button at the end.
+    /// One issue in two layers under its line of facts: what is wrong, and after an arrow what HP has to do (R104).
+    /// Clickable over its whole width, lit under the pointer, with the close button at the end of the facts.
     private struct IssueRow: View {
-        static let height: CGFloat = 24
-        static let inset: CGFloat = 6
+        /// How far the light under the pointer reaches outside the text, into the margin of the page.
+        private static let inset: CGFloat = 10
 
         let issue: JanitorIssue
+        let summary: JanitorSummary?
         let isBusy: Bool
         let open: () -> Void
         let close: () -> Void
         @State private var isHovered = false
+        @State private var isCloseHovered = false
 
         var body: some View {
-            HStack(spacing: 12) {
-                Text(issue.id).monospacedDigit().frame(width: 48, alignment: .leading)
-                if issue.isSecurity {
-                    Text(issue.severity).foregroundStyle(Self.color(ofSeverity: issue.severity))
-                        .frame(width: 60, alignment: .leading)
-                    // Where the finding is, else the project.
-                    Text(issue.findingPath.isEmpty ? issue.project : issue.findingPath)
-                        .truncationMode(.head)
-                        .frame(width: 240, alignment: .leading)
-                } else {
-                    Text(issue.project).frame(width: 140, alignment: .leading)
+            VStack(alignment: .leading, spacing: 5) {
+                facts
+                // Without a summary the subject of Janitor stands in (R104).
+                Text(summary?.description ?? issue.shortDescription)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let action = summary?.action, !action.isEmpty {
+                    // Two texts side by side, so a wrapped line starts under the text and not under the arrow.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("→")
+                        Text(action).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
                 }
-                Text(issue.shortDescription).frame(maxWidth: .infinity, alignment: .leading)
-                Text(issue.status).foregroundStyle(JanitorPageView.gray).frame(width: 90, alignment: .leading)
-                Text(JanitorPageView.updatedText(issue.updated)).foregroundStyle(JanitorPageView.gray)
-                    .frame(width: 60, alignment: .trailing)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Self.inset)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(isHovered && !isBusy ? 0.05 : 0)))
+            .opacity(isBusy ? 0.5 : 1)
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+            .onTapGesture(perform: open)
+            .padding(.horizontal, -Self.inset)
+            .overlay(alignment: .bottom) { Rectangle().fill(JanitorPageView.line.opacity(0.6)).frame(height: 1) }
+        }
+
+        /// The number, the project or the severity with the place of the finding, the status, the date and the close button.
+        private var facts: some View {
+            HStack(alignment: .center, spacing: 8) {
+                Text(issue.id).monospacedDigit()
+                if issue.isSecurity {
+                    if !issue.severity.isEmpty { severity }
+                    // Where the finding is, else the project.
+                    Text(issue.findingPath.isEmpty ? issue.project : Self.tail(of: issue.findingPath))
+                        .fontWeight(.medium)
+                        .truncationMode(.head)
+                        .help(issue.findingPath)
+                } else {
+                    Text(issue.project).fontWeight(.medium)
+                }
+                Spacer(minLength: 12)
+                // 'awaiting-user' waits for HP, so it stands out from 'open'.
+                Text(issue.status)
+                    .foregroundStyle(issue.status == "awaiting-user" ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                    .layoutPriority(1)
+                Text(JanitorPageView.updatedText(issue.updated)).frame(width: 52, alignment: .trailing).layoutPriority(1)
                 Group {
                     if isBusy {
                         ProgressView().controlSize(.small).scaleEffect(0.7)
                     } else {
                         // A button takes its own click, so closing never opens the issue.
-                        Button(action: close) { Image(systemName: "xmark.circle") }
-                            .buttonStyle(.borderless)
-                            .focusable(false)
-                            .help("Issue \(issue.id) sluiten")
+                        Button(action: close) {
+                            Image(systemName: "xmark.circle").font(.system(size: 14))
+                                .foregroundStyle(isCloseHovered ? .primary : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .focusable(false)
+                        .onHover { isCloseHovered = $0 }
+                        .help("Issue \(issue.id) sluiten")
                     }
                 }
-                .frame(width: 20)
+                .frame(width: 20, height: 16)
             }
+            .font(.system(size: 12.5))
+            .foregroundStyle(.secondary)
             .lineLimit(1)
-            .padding(.horizontal, Self.inset)
-            .frame(height: Self.height)
-            .background(isHovered && !isBusy ? Color(hex: "#F6F8FA") : .clear)
-            .opacity(isBusy ? 0.5 : 1)
-            .contentShape(Rectangle())
-            .onHover { isHovered = $0 }
-            .onTapGesture(perform: open)
-            .overlay(alignment: .bottom) { Rectangle().fill(JanitorPageView.line.opacity(0.5)).frame(height: 1) }
+        }
+
+        /// The severity as a small label in its own colour.
+        private var severity: some View {
+            let color = Self.color(ofSeverity: issue.severity)
+            return Text(issue.severity.uppercased())
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(color.opacity(0.14)))
+                .fixedSize()
+        }
+
+        /// The last two parts of a path, enough to recognise the file on one line.
+        private static func tail(of path: String) -> String {
+            path.split(separator: "/").suffix(2).joined(separator: "/")
         }
 
         private static func color(ofSeverity severity: String) -> Color {
             switch severity {
             case "critical": JanitorPageView.red
-            case "high": Color(hex: "#BC4C00")
-            case "medium": Color(hex: "#9A6700")
-            case "low": JanitorPageView.gray
-            default: JanitorPageView.ink
+            case "high": adaptive(light: "#BC4C00", dark: "#F0883E")
+            case "medium": adaptive(light: "#9A6700", dark: "#D29922")
+            default: adaptive(light: "#6E7781", dark: "#9198A1")
             }
         }
+    }
+
+    /// A colour with its own value in light and in dark.
+    private static func adaptive(light: String, dark: String) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            NSColor(Color(hex: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light))
+        })
     }
 
     /// 'Last updated' of Janitor (`2026-11-22T15:20`): the time for today, else the day and the month.

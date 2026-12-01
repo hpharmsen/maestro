@@ -33,8 +33,8 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private var loop: Task<Void, Never>?
 
     init(store: ProjectStore, tracker: AttentionTracker, sessions: SessionManager, icons: IconStore,
-         info: ProjectInfoStore, janitor: @escaping () async throws -> JanitorClient) {
-        self.janitor = JanitorState(info: info, find: janitor)
+         info: ProjectInfoStore, janitor: JanitorState) {
+        self.janitor = janitor
         self.store = store
         self.tracker = tracker
         self.sessions = sessions
