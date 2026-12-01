@@ -120,10 +120,11 @@ public struct ProjectInfo: Equatable, Sendable {
     /// Sets the message of a project, or clears it with nil.
     public func setMessage(_ message: String?, for id: Project.ID) { messages[id] = message }
 
-    /// The list was loaded: an issue that is no longer in it was closed elsewhere and is forgotten.
+    /// The list was loaded: an issue that is no longer in it was closed elsewhere and is forgotten,
+    /// with the message about it.
     public func issuesLoaded(_ open: some Sequence<String>) {
         let open = Set(open)
-        issues = issues.filter { open.contains($0.value) }
+        for (id, issue) in issues where !open.contains(issue) { forgetIssue(for: id) }
     }
 
     // MARK: Summaries
