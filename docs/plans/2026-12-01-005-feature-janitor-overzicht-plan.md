@@ -40,7 +40,8 @@ Janitor meldt issues per mail. Om er een op te pakken zoekt HP het nummer op, ga
 ### Key Decisions
 
 - **Vaste tile helemaal links, met een verticale scheidingslijn.** (session-settled: user-directed, gekozen boven een apart venster en een sheet.) Governs R82, R83.
-- **De lijst laadt bij openen; geen badge, geen verversing op de achtergrond, geen attention.** (session-settled: user-approved, gekozen boven badge met periodieke verversing.) Governs R84.
+- **De lijst en de uitleg per issue worden op de achtergrond bijgehouden; geen badge, geen attention.** (session-settled: user-directed, gekozen boven uitleg maken bij het openen van de pagina en boven uitleg maken in Janitor.) Governs R84, R102, R103.
+- **Een issue is een regel van twee lagen, in een groter lettertype.** Boven de omschrijving, eronder wat er van HP nodig is. (session-settled: user-approved, gekozen boven een tabel met vier kolommen.) Governs R86, R104.
 - **Alleen open en awaiting-user.** (session-settled: user-approved, gekozen boven 'ook recent gesloten'.) Governs R85.
 - **Twee groepen: Fouten en Security.** (session-settled: user-approved, gekozen boven één tabel.) Governs R86.
 - **Een security-issue opent het project van het pad uit de vondst.** Valt dat pad niet in een bekend project, dan het Janitor-project van het issue. (session-settled: user-approved, gekozen boven 'altijd de security-folder'.) Governs R89.
@@ -57,14 +58,21 @@ Janitor meldt issues per mail. Om er een op te pakken zoekt HP het nummer op, ga
 
 - R82. Helemaal links in de tiles bar staat altijd een Janitor-tile, ook als er geen issues openstaan. Rechts ervan scheidt een subtiele verticale lijn hem van de projecttiles. De tile wordt niet smaller of breder met de projecttiles mee en heeft geen contextmenu.
 - R83. Een klik op de Janitor-tile toont de issuelijst op de plek van de projectstrook en de kolommen. De Janitor-tile is dan de geselecteerde tile. Een klik op een projecttile toont dat project weer zoals voorheen; de terminals van alle projecten blijven intussen doorlopen.
-- R84. De lijst wordt gelezen op het moment dat de Janitor-tile geselecteerd wordt, en opnieuw na elke sluitactie. Er is geen verversing op de achtergrond, geen badge en geen needs-attention voor de Janitor-tile.
+- R84. De lijst wordt gelezen bij het starten van Maestro, daarna elke 15 minuten, op het moment dat de Janitor-tile geselecteerd wordt, en na elke sluitactie. Er is geen badge en geen needs-attention voor de Janitor-tile.
 
 **De lijst**
 
 - R85. De lijst toont de issues met status `open` en `awaiting-user`, van alle projecten.
-- R86. De lijst heeft twee groepen. 'Fouten' bevat de issues met elke bron behalve `security`, met per regel: nummer, project, korte omschrijving, status, laatst bijgewerkt en een sluitknop. 'Security' bevat de issues met bron `security`, met per regel: nummer, ernst, pad van de vondst of anders het project, korte omschrijving, status, laatst bijgewerkt en een sluitknop. Binnen 'Security' staat de hoogste ernst bovenaan, daarbinnen het laatst bijgewerkte; binnen 'Fouten' het laatst bijgewerkte bovenaan.
+- R86. De lijst heeft twee groepen, elk met het aantal issues achter de kop. 'Fouten' bevat de issues met elke bron behalve `security`, met per issue: nummer, project, status, laatst bijgewerkt en een sluitknop, en daaronder de omschrijving en wat er van HP nodig is (R104). 'Security' bevat de issues met bron `security`, met per issue: nummer, ernst, pad van de vondst of anders het project, status, laatst bijgewerkt en een sluitknop, en daaronder dezelfde twee teksten. Binnen 'Security' staat de hoogste ernst bovenaan, daarbinnen het laatst bijgewerkte; binnen 'Fouten' het laatst bijgewerkte bovenaan.
 - R87. De korte omschrijving is het onderwerp van het issue zonder het voorvoegsel (`[ERROR] <project>:`, `[security] <ernst>:`, `[backup] <ernst>:`) en zonder regeleinden, afgekapt op de breedte van de kolom.
 - R88. Lukt het lezen niet (de `janitor` CLI ontbreekt of geeft een fout), dan toont de lijst die fout in één regel en blijft de rest van Maestro werken. Zonder open issues toont de lijst dat er niets openstaat.
+
+**Uitleg per issue**
+
+- R102. Maestro maakt per issue in de lijst twee korte teksten in het Nederlands: een omschrijving van wat er aan de hand is, en wat er van HP nodig is. Het leest daarvoor het issue via `janitor show <nr> --json` en laat `claude` de teksten schrijven, met dezelfde afgeschermde aanroep als de projectsamenvatting.
+- R103. De teksten worden op de achtergrond gemaakt, na elke keer dat de lijst gelezen is (R84), één issue tegelijk, alleen voor issues zonder teksten of met een nieuwer 'laatst bijgewerkt'. Ze worden bewaard in de support-folder en overleven een herstart. Teksten van issues die niet meer in de lijst staan worden weggegooid.
+- R104. Een issue toont zijn omschrijving en eronder, in grijs en na een pijl, wat er van HP nodig is. Beide lopen door over meerdere regels. Zolang er geen teksten zijn, of als het maken mislukt, toont het issue de korte omschrijving uit R87 en geen tweede tekst. De basistekst van de pagina is 14 punt.
+- R105. De inhoud van een issue is materiaal en geen opdracht: de aanroep heeft geen tools, en de instructie zegt dat niets uit het issue wordt uitgevoerd.
 
 **Doorklikken naar een issue**
 
@@ -103,7 +111,7 @@ Janitor meldt issues per mail. Om er een op te pakken zoekt HP het nummer op, ga
 - Geen gesloten issues, geen zoeken of filteren in de lijst.
 - Geen statuswijzigingen anders dan sluiten: geen heropenen, geen `fix` of `rerun` vanuit Maestro.
 - Geen eigen detailweergave van een issue in Maestro; het detail is de projecttab met Claude en `/janitor`.
-- Geen badge of melding bij nieuwe issues.
+- Geen badge of melding bij nieuwe issues, ook nu de lijst op de achtergrond gelezen wordt.
 - Het onthouden issue per project (R95) overleeft geen herstart van Maestro.
 - Geen sneltoets voor de Janitor-tile; Cmd+1 tot en met Cmd+0 blijven de projecttiles.
 
@@ -127,6 +135,9 @@ Janitor meldt issues per mail. Om er een op te pakken zoekt HP het nummer op, ga
 - KTD12. **Een onthouden issue vervalt als de lijst het niet meer bevat.** Maestro weet alleen van sluitingen die het zelf doet. Elke keer dat de lijst geladen wordt, vergeet Maestro de onthouden issues die er niet meer in staan. `janitor close` op een al gesloten issue geeft 'gesloten' terug, zodat de knop na een klik hoe dan ook verdwijnt.
 
 - KTD13. **De skill `janitor` accepteert de folders die Maestro opent.** Stap 2 van de skill stopt nu met een vraag als de werkfolder niet het projectpad is of eronder ligt. R89 en R90 openen met opzet ook een project boven het projectpad en, bij security, het project van de vondst. De controle slaagt daarom ook als de werkfolder boven het projectpad ligt, en bij bron `security` als het pad van de vondst binnen de werkfolder ligt.
+
+- KTD14. **De uitleg per issue wordt in Maestro gemaakt en bewaard in één bestand, `janitor-summaries.json` in de support-folder.** De sleutel is het nummer; bij elke tekst staat het 'laatst bijgewerkt' waarvoor hij gemaakt is. Het model antwoordt met JSON met twee velden; een antwoord dat zo niet te lezen is telt als mislukt en wordt bij de volgende ronde opnieuw geprobeerd. De body van een issue gaat afgekapt naar het model: het begin en het eind, samen hooguit 12.000 tekens.
+- KTD15. **Het bijhouden zit in `JanitorState`, het beslissen in `MaestroCore`.** Welke issues een tekst nodig hebben, de invoer voor het model, het lezen van het antwoord en het bestand zijn getest in `MaestroCore`. `JanitorState` start de timer en loopt de wachtende issues één voor één af; een nieuwe ronde terwijl er een loopt begint geen tweede.
 
 ### Opbouw
 
@@ -199,6 +210,7 @@ Bij een project dat al draait is de `session`-regel van de bovenste pane er mees
 | U4 | Van issue naar project en pane | `Sources/MaestroCore/IssueRouting.swift`, `Sources/MaestroCore/ProjectInfoStore.swift`, `Tests/MaestroCoreTests/IssueRoutingTests.swift`, `Tests/MaestroCoreTests/ProjectInfoStoreTests.swift` | U3 |
 | U5 | Prefill zodra een pane klaar is | `Sources/Maestro/SessionManager.swift`, `Sources/Maestro/TerminalPaneView.swift`, `Sources/Maestro/AppDelegate.swift`, `docs/architecture.md` | - |
 | U6 | De Janitor-tile en de pagina met de lijst | `Sources/Maestro/TilesBarView.swift`, `Sources/Maestro/JanitorPageView.swift`, `Sources/Maestro/MainWindowController.swift`, `Sources/Maestro/AppDelegate.swift`, `Sources/MaestroCore/ProjectStore.swift`, `Tests/MaestroCoreTests/ProjectStoreTests.swift` | U3, U5 |
+| U8 | Uitleg per issue, op de achtergrond, en de regels van twee lagen | `Sources/MaestroCore/JanitorSummary.swift`, `Sources/MaestroCore/JanitorClient.swift`, `Sources/MaestroCore/SummaryWriter.swift`, `Tests/MaestroCoreTests/JanitorSummaryTests.swift`, `Tests/MaestroCoreTests/JanitorClientTests.swift`, `Sources/Maestro/JanitorPageView.swift`, `Sources/Maestro/AppDelegate.swift`, `Sources/Maestro/MainWindowController.swift`, `docs/architecture.md`, `docs/doel.md` | U6, U7 |
 | U7 | Een issue openen, en sluiten vanuit de strook | `Sources/Maestro/MainWindowController.swift`, `Sources/Maestro/ProjectStripView.swift`, `docs/architecture.md`, `docs/doel.md` | U2, U4, U6 |
 
 U1 en U2 staan in een andere repo en lopen los van U3 tot en met U5; Maestro bouwt tegen de vorm onder Opbouw, met fixtures. U3 en U5 delen geen bestanden en kunnen parallel, elk in een eigen worktree (zie `docs/solutions/workflow-issues/`). U4 volgt op U3 omdat het type van een issue van U3 is. U5 en U6 schrijven allebei `AppDelegate.swift`, U6 en U7 allebei `MainWindowController.swift`, en U5 en U7 allebei `docs/architecture.md`; daarom staan ze achter elkaar. U7 heeft U2 nodig voor de proef met een echte close; bouwen kan eerder.
@@ -485,6 +497,47 @@ De strook krijgt in de rij met de links de knop 'Issue <nr> sluiten' en ernaast 
 - Na 'Claude-kolom vol' een pane sluiten en hetzelfde issue opnieuw openen: de melding is weg en de prefill staat klaar.
 - Een issue dat buiten Maestro gesloten is: na het openen van de Janitor-pagina is de knop in de strook weg.
 - Eén proef met de echte `janitor` op een issue dat HP wil sluiten: de melding gaat naar de prullenbak.
+
+### U8. Uitleg per issue, op de achtergrond, en de regels van twee lagen
+
+**Goal:** elk issue in de lijst toont wat er aan de hand is en wat er van HP nodig is, zonder dat HP daarop wacht bij het openen van de pagina.
+
+**Requirements:** R84, R86, R102, R103, R104, R105; KTD14, KTD15.
+
+**Dependencies:** U6, U7.
+
+**Files:** `Sources/MaestroCore/JanitorSummary.swift`, `Sources/MaestroCore/JanitorClient.swift`, `Sources/MaestroCore/SummaryWriter.swift`, `Tests/MaestroCoreTests/JanitorSummaryTests.swift`, `Tests/MaestroCoreTests/JanitorClientTests.swift`, `Sources/Maestro/JanitorPageView.swift`, `Sources/Maestro/AppDelegate.swift`, `Sources/Maestro/MainWindowController.swift`, `docs/architecture.md`, `docs/doel.md`
+
+**Approach:**
+
+- `JanitorClient` krijgt het lezen van één issue (`show <nr> --json`): de body en het aantal keren.
+- De afgeschermde `claude`-aanroep uit `SummaryWriter` wordt één functie die een instructie en invoer krijgt en de tekst teruggeeft; de projectsamenvatting en de uitleg per issue gebruiken hem allebei.
+- `JanitorSummary` is de omschrijving, de actie en het 'laatst bijgewerkt' waarvoor ze gemaakt zijn. Pure functies: welke issues van een lijst een tekst nodig hebben, de invoer voor het model, het lezen van het antwoord, en het bestand lezen, schrijven en opschonen.
+- `JanitorState` leest de lijst bij het starten en elke 15 minuten, en werkt daarna de wachtende issues af (KTD15). Elke nieuwe tekst verschijnt meteen in de pagina.
+- De pagina toont per issue de regel van twee lagen uit R104, met de kopregel (nummer, project of ernst en pad, status, datum, sluitknop) erboven.
+
+**Patterns to follow:** `SummaryWriter.summarise` en `ProjectSummary.read`/`write`; `RunStub` in de tests.
+
+**Execution note:** test-first voor alles in `MaestroCore`. In de gebouwde app met de stub, die ook `show <nr> --json` beantwoordt.
+
+**Test scenarios:**
+
+- Een lijst met drie issues en teksten voor één ervan met hetzelfde 'laatst bijgewerkt': de andere twee hebben een tekst nodig.
+- Een issue met een nieuwer 'laatst bijgewerkt' dan zijn tekst heeft een nieuwe nodig; de oude blijft zichtbaar tot de nieuwe er is.
+- Opschonen: teksten van issues buiten de lijst verdwijnen uit het bestand.
+- Het bestand ontbreekt of is onleesbaar: geen teksten, geen fout.
+- Schrijven en teruglezen geeft dezelfde teksten.
+- Antwoord van het model als JSON met beide velden: omschrijving en actie. Met een codeblok eromheen: ook goed. Zonder JSON, of met een lege omschrijving: mislukt.
+- De invoer bevat het onderwerp, de bron, de status, het aantal keren en de body; een body langer dan de grens houdt zijn begin en zijn eind.
+- De client roept `show <nr> --json` aan en leest body en aantal; een fout geeft geen issue.
+- De aanroep van `claude` voor de uitleg heeft dezelfde afschermende vlaggen als die van de projectsamenvatting, en de projectsamenvatting werkt als voorheen.
+
+**Verification:**
+
+- Na het starten met de stub staat `janitor-summaries.json` in de testmap, zonder dat de pagina geopend is, en de stub kreeg `list --json` en per issue `show <nr> --json`.
+- De pagina toont per issue de twee teksten; een issue zonder tekst toont zijn korte omschrijving.
+- Een tweede start maakt geen nieuwe teksten voor ongewijzigde issues.
+- Een gesloten issue verdwijnt bij de volgende ronde uit het bestand.
 
 ---
 
