@@ -35,7 +35,8 @@ import os
                                       settingsPath: settingsURL.path)
         let info = ProjectInfoStore(store: store, supportFolder: support, run: Subprocess.run)
         let windowController = MainWindowController(store: store, tracker: tracker, sessions: sessions,
-                                                    icons: IconStore(store: store, support: support), info: info)
+                                                    icons: IconStore(store: store, support: support), info: info,
+                                                    janitor: { try await JanitorClient.find(run: Subprocess.run) })
         self.sessions = sessions
         self.info = info
         self.windowController = windowController

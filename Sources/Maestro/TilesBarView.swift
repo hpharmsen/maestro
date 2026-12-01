@@ -16,10 +16,15 @@ struct TilesBarView: View {
     let icons: IconStore
     let info: ProjectInfoStore
     let commandKey: CommandKeyState
+    let janitor: JanitorState
     unowned let actions: MainWindowController
 
     var body: some View {
         HStack(spacing: 2) {
+            // Always there and never part of the project tiles: no shortcut, no context menu (R82).
+            JanitorTile(isSelected: janitor.isShown)
+                .onTapGesture { actions.showJanitor() }
+            Rectangle().fill(Color(hex: "#D0D7DE")).frame(width: 1).padding(.vertical, 8).padding(.horizontal, 3)
             ForEach(Array(store.barProjects.enumerated()), id: \.element.id) { index, project in
                 TileView(project: project, icon: icons.images[project.id],
                          shortcut: commandKey.isDown ? Self.shortcut(forTile: index) : "",
@@ -150,16 +155,43 @@ private struct TileView: View {
                 .padding(.horizontal, 2)
         }
         .frame(minWidth: 44, maxWidth: 64, maxHeight: .infinity)
-        .background {
-            if isSelected {
-                Color.white
-                    .overlay(alignment: .bottom) { Rectangle().fill(Self.ink).frame(height: 3) }
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-            }
-        }
+        .background { if isSelected { SelectedBackground() } }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .help(project.name)
+    }
+}
+
+/// The fixed tile that shows the Janitor page: a symbol with the name below it, in the shape of a project tile.
+private struct JanitorTile: View {
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Image(systemName: "wrench.and.screwdriver.fill")
+                .font(.system(size: 16))
+                .foregroundStyle(TileView.ink)
+                .frame(width: 36, height: 36)
+                .background(Color(hex: "#D0D7DE"), in: IconArea.shape)
+            Text("Janitor")
+                .font(.system(size: 10, weight: isSelected ? .bold : .regular))
+                .foregroundStyle(TileView.ink)
+        }
+        .frame(width: 52)
+        .frame(maxHeight: .infinity)
+        .background { if isSelected { SelectedBackground() } }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .help("Janitor-issues")
+    }
+}
+
+/// White with a dark line below it: the tile that is in view.
+private struct SelectedBackground: View {
+    var body: some View {
+        Color.white
+            .overlay(alignment: .bottom) { Rectangle().fill(TileView.ink).frame(height: 3) }
+            .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 }
 

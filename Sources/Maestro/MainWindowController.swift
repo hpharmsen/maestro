@@ -15,6 +15,9 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private let icons: IconStore
     private let info: ProjectInfoStore
     private let commandKey = CommandKeyState()
+    private let janitor: JanitorState
+    /// The Janitor page, over the place of the strip and the columns while it is in view (KTD7).
+    private var janitorPage = NSView()
     /// The outer split with the shell column and the Claude column; each column is a split of its panes (KTD7).
     private let splitView = NSSplitView()
     private let columns = [NSSplitView(), NSSplitView()]
@@ -30,7 +33,8 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private var loop: Task<Void, Never>?
 
     init(store: ProjectStore, tracker: AttentionTracker, sessions: SessionManager, icons: IconStore,
-         info: ProjectInfoStore) {
+         info: ProjectInfoStore, janitor: @escaping () async throws -> JanitorClient) {
+        self.janitor = JanitorState(info: info, find: janitor)
         self.store = store
         self.tracker = tracker
         self.sessions = sessions
@@ -70,11 +74,15 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private func buildLayout(in window: NSWindow) {
         // Passive, so the strip button in the bar leaves the typing in the terminal pane.
         let bar = PassiveHostingView(rootView: TilesBarView(store: store, tracker: tracker, icons: icons, info: info,
-                                                             commandKey: commandKey, actions: self))
+                                                             commandKey: commandKey, janitor: janitor,
+                                                             actions: self))
         let strip = PassiveHostingView(rootView: ProjectStripView(store: store, info: info, actions: self))
         // The height is fixed by a constraint; the content must not add size constraints of its own.
         strip.sizingOptions = []
         self.strip = strip
+        let janitorPage = PassiveHostingView(rootView: JanitorPageView(state: janitor, actions: self))
+        janitorPage.sizingOptions = []
+        self.janitorPage = janitorPage
         splitView.isVertical = true
         splitView.dividerStyle = .thin
         splitView.delegate = self
@@ -86,7 +94,7 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         }
         hint.textColor = .secondaryLabelColor
         guard let content = window.contentView else { return }
-        for view in [bar, strip, splitView, hint] {
+        for view in [bar, strip, splitView, hint, janitorPage] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
@@ -104,6 +112,10 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
             splitView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             hint.centerXAnchor.constraint(equalTo: splitView.centerXAnchor),
             hint.centerYAnchor.constraint(equalTo: splitView.centerYAnchor),
+            janitorPage.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            janitorPage.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            janitorPage.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            janitorPage.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         splitBelowStrip = splitView.topAnchor.constraint(equalTo: strip.bottomAnchor)
         splitBelowBar = splitView.topAnchor.constraint(equalTo: bar.bottomAnchor)
@@ -191,14 +203,16 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         }
     }
 
-    /// Puts the panes of the selected project in the split, or shows the hint, then gives the focus to the
-    /// requested pane, else to the pane that had it last, else to the top Claude pane.
+    /// Puts the panes of the selected project in the split, or shows the hint or the Janitor page, then gives
+    /// the focus to the requested pane, else to the pane that had it last, else to the top Claude pane.
     private func refresh(focus requested: TerminalPaneView? = nil) {
         // The strip first, so the panes are placed in a split that already has its final height (KTD4).
         placeStrip()
         restartLoop()
         let project = store.selectedID.flatMap(store.project)
         placePanes(of: project?.id)
+        janitorPage.isHidden = !janitor.isShown
+        if janitor.isShown { hint.isHidden = true }
         window?.title = project?.name ?? "Maestro"
         guard let id = project?.id else { return }
         let remembered = lastFocus[id].flatMap { ref in sessions.panes(of: id, kind: ref.kind).dropFirst(ref.index).first }
@@ -424,6 +438,21 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         QuickOpenPanel.present(on: window, projects: store.barProjects + store.inactiveProjects) { [weak self] in self?.select($0) }
     }
 
+    /// Shows the Janitor page with a fresh list. The visible project is left as in `show`; its terminals and
+    /// those of every other project keep running (R83).
+    func showJanitor() {
+        if let previous = store.selectedID { tracker.leave(previous) }
+        store.deselect()
+        janitor.open()
+        refresh()
+    }
+
+    /// A click on an issue of the Janitor page; a row whose opening or closing runs ignores it.
+    func openIssue(_ issue: JanitorIssue) {
+        guard janitor.begin(issue.id) else { return }
+        janitor.end(issue.id)
+    }
+
     /// Makes a running project the visible one. Leaving the previous one clears its waiting state, and so
     /// does selecting the project that is already visible: HP has seen it (R13).
     /// The pane that waits longest gets the focus; it is asked before leaving clears it (KTD11).
@@ -431,6 +460,7 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         let waiting = tracker.longestWaiting(in: id).flatMap { pane in sessions.panes(of: id).first { $0.spec.pane == pane } }
         if let previous = store.selectedID { tracker.leave(previous) }
         store.select(id)
+        janitor.isShown = false
         refresh(focus: waiting)
     }
 

@@ -9,8 +9,10 @@ import os
     /// All projects, in the order they were added.
     public private(set) var projects: [Project] = []
     public private(set) var selectedID: Project.ID? {
-        didSet { if selectedID != oldValue { rememberSelection() } }
+        didSet { if selectedID != oldValue, !keepsLastShown { rememberSelection() } }
     }
+    /// Set while `deselect` clears the selection.
+    private var keepsLastShown = false
     /// The project that was in view when the app last ran, if it is still in the bar.
     public private(set) var lastShownID: Project.ID?
 
@@ -123,6 +125,13 @@ import os
     public func select(_ id: Project.ID?) {
         guard id.map({ status(of: $0) != .inactive }) ?? true else { return }
         selectedID = id
+    }
+
+    /// Shows no project but keeps `last-shown`, so the next start shows the project that was last in view (KTD8).
+    public func deselect() {
+        keepsLastShown = true
+        selectedID = nil
+        keepsLastShown = false
     }
 
     /// Renames a project; a blank name is refused.
