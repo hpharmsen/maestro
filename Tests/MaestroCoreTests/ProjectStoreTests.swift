@@ -570,6 +570,31 @@ func linkWithoutValidHostIsRefusedAndKeepsOldValue(text: String) {
     }
 }
 
+@MainActor @Test func deselectingForTheJanitorPageKeepsTheLastShownProject() {
+    let url = tempFileURL()
+    let (store, projects) = makeStore("a", "b", at: url)
+    store.select(projects[1].id)
+    store.deselect()
+    #expect(store.selectedID == nil)
+    #expect(ProjectStore(fileURL: url).lastShownID == projects[1].id)
+}
+
+@MainActor @Test func removingTheSelectedProjectWipesTheLastShownFile() {
+    let url = tempFileURL()
+    let lastShown = url.deletingLastPathComponent().appendingPathComponent("last-shown")
+    let (store, projects) = makeStore("a", "b", at: url)
+    store.select(projects[0].id)
+    #expect(FileManager.default.fileExists(atPath: lastShown.path))
+    store.remove(projects[0].id)
+    #expect(!FileManager.default.fileExists(atPath: lastShown.path))
+    // Also after the Janitor page left the file in place for another project.
+    store.select(projects[1].id)
+    store.deselect()
+    store.select(projects[1].id)
+    store.remove(projects[1].id)
+    #expect(!FileManager.default.fileExists(atPath: lastShown.path))
+}
+
 // MARK: Pane layout
 
 @MainActor @Test func paneLayoutSurvivesReloadAndKeepsOtherFields() {
