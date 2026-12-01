@@ -6,4 +6,6 @@ scripts/build-app.sh
 rsync -a --delete build/Maestro.app/ /Applications/Maestro.app/
 # Makes Finder and the Dock pick up a changed icon.
 touch /Applications/Maestro.app
+# Only the installed app stays as a binary; the build copy goes to the Trash.
+trash build/Maestro.app
 echo "Installed /Applications/Maestro.app; restart Maestro to run the new version"

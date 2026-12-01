@@ -11,7 +11,7 @@ The project is a Swift package (`Package.swift`, swift-tools 6.2, Swift 6 langua
 | `MaestroCore` | All logic without UI | `swift test`, Swift Testing |
 | `Maestro` | The AppKit and SwiftUI app, on top of SwiftTerm `1.99.3` (exact pin) | Checked by hand in the built app |
 
-`scripts/build-app.sh` builds the release binary, puts it with `Support/Info.plist` and `Support/Fonts/` in `build/Maestro.app` and signs it ad hoc. `./runlocal.sh` builds and opens the app. `scripts/install-app.sh` builds and copies the app to `/Applications/Maestro.app`, which is what the Dock icon starts.
+`scripts/build-app.sh` builds the release binary, puts it with `Support/Info.plist` and `Support/Fonts/` in `build/Maestro.app` and signs it ad hoc. `./runlocal.sh` builds and opens the app. `scripts/install-app.sh` builds and copies the app to `/Applications/Maestro.app`, which is what the Dock icon starts, and moves `build/Maestro.app` to the Trash so the installed app is the only binary.
 
 The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its output in all icon sizes.
 
