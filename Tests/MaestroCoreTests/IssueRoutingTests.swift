@@ -110,40 +110,16 @@ func issueWithoutProjectPathGivesAReason(path: String) {
 // MARK: - The pane
 
 @Test func onePaneWithoutTurnsIsTheTopPane() {
-    #expect(IssuePane.choose(slots: 1, topHasTurns: false, bottomHasTurns: false) == .top)
-    #expect(IssuePane.choose(slots: 3, topHasTurns: false, bottomHasTurns: true) == .top)
+    #expect(IssuePane.choose(slots: 1, topHasTurns: false) == .top)
 }
 
-@Test(arguments: [1, 2])
-func topPaneWithTurnsInAColumnWithRoomSplits(slots: Int) {
-    #expect(IssuePane.choose(slots: slots, topHasTurns: true, bottomHasTurns: false) == .split)
-    #expect(IssuePane.choose(slots: slots, topHasTurns: true, bottomHasTurns: true) == .split)
+@Test func onePaneWithTurnsSplits() {
+    #expect(IssuePane.choose(slots: 1, topHasTurns: true) == .split)
 }
 
-@Test func fullColumnWithAnEmptyBottomPaneIsTheBottomPane() {
-    #expect(IssuePane.choose(slots: 3, topHasTurns: true, bottomHasTurns: false) == .bottom)
-}
-
-@Test func fullColumnWithTurnsEverywhereIsFull() {
-    #expect(IssuePane.choose(slots: 3, topHasTurns: true, bottomHasTurns: true) == .full)
-}
-
-@Test func maximumIsAParameter() {
-    #expect(IssuePane.choose(slots: 2, maxSlots: 2, topHasTurns: true, bottomHasTurns: false) == .bottom)
-    #expect(IssuePane.choose(slots: 1, maxSlots: 1, topHasTurns: true, bottomHasTurns: true) == .full)
-}
-
-@Test func bottomPaneIsOnlyAskedInAFullColumnWhoseTopPaneHasTurns() {
-    var asked = 0
-    func bottom() -> Bool {
-        asked += 1
-        return false
-    }
-    _ = IssuePane.choose(slots: 3, topHasTurns: false, bottomHasTurns: bottom())
-    _ = IssuePane.choose(slots: 2, topHasTurns: true, bottomHasTurns: bottom())
-    #expect(asked == 0)
-    _ = IssuePane.choose(slots: 3, topHasTurns: true, bottomHasTurns: bottom())
-    #expect(asked == 1)
+@Test(arguments: [2, 3], [false, true])
+func twoOrMorePanesReuseTheBottomPane(slots: Int, topHasTurns: Bool) {
+    #expect(IssuePane.choose(slots: slots, topHasTurns: topHasTurns) == .bottom)
 }
 
 // MARK: - The prefill

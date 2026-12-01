@@ -164,6 +164,26 @@ func closeWithExitCodeAndNoJSONGivesAFixedLine(output: String) async {
     }
 }
 
+// MARK: - The issue as HTML
+
+@Test func htmlCallsShowHTMLWithTheNumberAndGivesTheDocument() async {
+    let document = "<!DOCTYPE html><html><body><p>Traceback in koersen.py</p></body></html>"
+    let stub = JanitorStub(.success(document))
+    #expect(await stub.client.html("00012") == document)
+    #expect(stub.calls.count == 1)
+    #expect(stub.calls.first?.program == janitor)
+    #expect(stub.calls.first?.arguments == ["show", "00012", "--html"])
+    #expect(stub.calls.first?.timeout == 15)
+}
+
+@Test func htmlThatFailsOrIsEmptyGivesNoDocument() async {
+    let answers: [Result<String, any Error>] = [.failure(SubprocessError.failed(exitCode: 1, output: "<p>onbekend</p>")),
+                                                .failure(SubprocessError.timedOut), .success(""), .success(" \n")]
+    for answer in answers {
+        #expect(await JanitorStub(answer).client.html("00012") == nil)
+    }
+}
+
 // MARK: - Finding janitor
 
 @Test func variableGivesTheClientWithoutAShell() async throws {
