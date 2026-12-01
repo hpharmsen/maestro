@@ -11,6 +11,11 @@ De rest van het window bestaat uit 2 delen. De linker 1/3 is een zsh terminal op
 De lijn tussen die twee moet vershuifbaar zijn zodat links of rechts groter gemaakt kan worden.
 Beide kolommen zijn los van elkaar te splitsen in maximaal drie panes boven elkaar. Links komt er dan een extra shell bij, rechts een extra Claude met een leeg gesprek. Splitsen gaat met Cmd+D, sluiten met Cmd+W, allebei ook via het menu Beeld en via de knopjes + en x die rechtsboven in een pane verschijnen als de muis erboven staat. Een extra pane sluit ook vanzelf als zijn shell of Claude stopt. De laatste pane van een kolom blijft altijd staan. De scheidingen zijn versleepbaar en Cmd+Option+pijltjes springen naar de pane erboven, eronder, links of rechts. De pane met focus heeft een accentrand, de andere zijn iets gedimd, en een Claude die wacht krijgt een oranje rand. Maestro onthoudt per project de indeling en het gesprek van elke Claude-pane, ook na een herstart.
 
+## Janitor
+Helemaal links in de balk staat een vaste tile voor Janitor, met een lijntje tussen die tile en de projecten. Een klik toont op de plek van de strook en de terminals de openstaande Janitor-issues van alle projecten, in twee groepen: Fouten en Security. De lijst wordt gelezen op het moment van de klik; er is geen badge en geen verversing op de achtergrond. De terminals van alle projecten lopen intussen door.
+Een klik op een issue opent het project dat bij de folder van het issue hoort en start het als het niet draait. Bestaat dat project nog niet, dan maakt Maestro het aan. In de prompt van Claude staat dan `/janitor <nr> ` klaar, niet verstuurd: in de bovenste Claude-pane als daar nog niets gezegd is, anders in een nieuwe pane eronder. Is de kolom vol, dan meldt de strook dat.
+Elke regel in de lijst heeft een sluitknop, en de strook van een project waarin een issue geopend is toont de knop 'Issue <nr> sluiten'. Sluiten vraagt geen bevestiging en gooit ook de mail van Janitor over het issue weg. Lukt dat laatste niet, dan is het issue wel gesloten en staat de reden in rood in beeld.
+
 ## Projectstatus
 Running - Dit project is nu bezig. De claude sessie en .zsh zijn actief.
 Active - Dit is een actief onderhouden project maar op dit moment doen we er niks mee. Er draait ook geen claude. Klikken op de tab van een actief project zet hem op running (start zsh en claude). 

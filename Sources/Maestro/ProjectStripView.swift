@@ -7,17 +7,20 @@ final class PassiveHostingView<Content: View>: NSHostingView<Content> {
     override var acceptsFirstResponder: Bool { false }
 }
 
-/// The strip below the tiles bar: the summary of the selected project first, then its git state, workflow step and links.
+/// The strip below the tiles bar: the summary of the selected project first, then its git state, workflow step and links,
+/// with the button that closes its Janitor issue.
 struct ProjectStripView: View {
     /// Always the same, with or without data, so arriving data never moves the terminals (KTD1).
     static let height: CGFloat = 62
     private static let ink = Color(hex: "#24292F")
     private static let gray = Color(hex: "#6E7781")
     private static let line = Color(hex: "#D0D7DE")
+    fileprivate static let blue = Color(hex: "#0969DA")
     private static let rowHeight: CGFloat = 16
 
     let store: ProjectStore
     let info: ProjectInfoStore
+    let janitor: JanitorState
     unowned let actions: MainWindowController
 
     var body: some View {
@@ -112,8 +115,22 @@ struct ProjectStripView: View {
             }
             .frame(height: Self.rowHeight)
             HStack(spacing: 10) {
+                // The message gets what the button and the links leave; its full text is in the tooltip (KTD11).
+                if let message = info.message(id) {
+                    Text(message).foregroundStyle(Color(hex: "#CF222E")).truncationMode(.tail).help(message)
+                }
+                if let issue = info.issue(id) {
+                    let isClosing = janitor.busy.contains(issue)
+                    Button { actions.closeIssue(of: id) } label: {
+                        Text("Issue \(issue) sluiten").foregroundStyle(Self.blue.opacity(isClosing ? 0.4 : 1))
+                    }
+                    .buttonStyle(.borderless)
+                    .focusable(false)
+                    .disabled(isClosing)
+                    .layoutPriority(1)
+                }
                 ForEach(LinkKind.allCases, id: \.self) { kind in
-                    if let url = data.links[kind] { LinkButton(title: kind.rawValue, url: url) }
+                    if let url = data.links[kind] { LinkButton(title: kind.rawValue, url: url).layoutPriority(1) }
                 }
             }
             .frame(height: Self.rowHeight)
@@ -166,7 +183,7 @@ private struct LinkButton: View {
 
     var body: some View {
         Button { NSWorkspace.shared.open(url) } label: {
-            Text(title).underline(isHovered).foregroundStyle(Color(hex: "#0969DA"))
+            Text(title).underline(isHovered).foregroundStyle(ProjectStripView.blue)
         }
         .buttonStyle(.plain)
         .focusable(false)

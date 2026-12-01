@@ -76,7 +76,8 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         let bar = PassiveHostingView(rootView: TilesBarView(store: store, tracker: tracker, icons: icons, info: info,
                                                              commandKey: commandKey, janitor: janitor,
                                                              actions: self))
-        let strip = PassiveHostingView(rootView: ProjectStripView(store: store, info: info, actions: self))
+        let strip = PassiveHostingView(rootView: ProjectStripView(store: store, info: info, janitor: janitor,
+                                                                   actions: self))
         // The height is fixed by a constraint; the content must not add size constraints of its own.
         strip.sizingOptions = []
         self.strip = strip
@@ -447,10 +448,81 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         refresh()
     }
 
-    /// A click on an issue of the Janitor page; a row whose opening or closing runs ignores it.
+    /// A click on an issue of the Janitor page: opens its project, new when no project lies on or above its
+    /// folder, with the strip open, and puts the command ready in a Claude pane. A row whose opening or
+    /// closing runs ignores the click.
     func openIssue(_ issue: JanitorIssue) {
         guard janitor.begin(issue.id) else { return }
-        janitor.end(issue.id)
+        defer { janitor.end(issue.id) }
+        let project: Project
+        switch issue.route(in: store.projects) {
+        case .unknown(let reason): return janitor.message = reason
+        case .project(let found): project = found
+        case .folder(let path):
+            project = store.add(path: path, name: issue.project)
+            icons.search(project.id)
+        }
+        select(project.id)
+        // The folder is gone, and `SessionManager.start` already said so.
+        guard store.status(of: project.id) == .running else { return }
+        // HP may have closed the strip of a project that already ran; the button and the message live there (KTD11).
+        if !info.isOpen { toggleStrip(nil) }
+        info.rememberIssue(issue.id, for: project.id)
+        prefill(issue, in: project)
+    }
+
+    /// Puts the command of an issue on the prompt of the Claude pane that `IssuePane` chooses, once that pane
+    /// takes input (R94). Whether a pane has a turn of HP is only asked after its session line (KTD10).
+    private func prefill(_ issue: JanitorIssue, in project: Project) {
+        let id = project.id
+        /// Runs the work with whether the conversation of a pane has a turn of HP, unless the issue was
+        /// closed or replaced meanwhile. The conversation file is read off the main thread.
+        func whenRead(_ view: TerminalPaneView, run work: @escaping (Bool) -> Void) {
+            sessions.whenReady(view.spec.pane) { [weak self] conversation in
+                Task {
+                    let hasTurns = await Task.detached {
+                        !TranscriptReader().read(projectPath: project.path, sessions: [conversation]).isEmpty
+                    }.value
+                    if self?.info.issue(id) == issue.id { work(hasTurns) }
+                }
+            }
+        }
+        func choose(topHasTurns: Bool, bottomHasTurns: Bool) {
+            let panes = sessions.panes(of: id, kind: .claude)
+            guard let top = panes.first, let bottom = panes.last else { return }
+            switch IssuePane.choose(slots: panes.count, topHasTurns: topHasTurns, bottomHasTurns: bottomHasTurns) {
+            case .top: sessions.prefill(issue.prefill, in: top.spec.pane)
+            case .bottom: sessions.prefill(issue.prefill, in: bottom.spec.pane)
+            case .full: info.setMessage("Claude-kolom vol", for: id)
+            case .split:
+                guard sessions.addPane(below: bottom), let new = sessions.panes(of: id, kind: .claude).last?.spec.pane else { return }
+                sessions.whenReady(new) { [sessions] _ in sessions.prefill(issue.prefill, in: new) }
+            }
+        }
+        guard let top = sessions.panes(of: id, kind: .claude).first else { return }
+        whenRead(top) { [sessions] topHasTurns in
+            let panes = sessions.panes(of: id, kind: .claude)
+            // The bottom pane only counts in a full column whose top pane is in use.
+            if topHasTurns, panes.count >= PaneLayout.maxSlots, let bottom = panes.last {
+                whenRead(bottom) { choose(topHasTurns: true, bottomHasTurns: $0) }
+            } else {
+                choose(topHasTurns: topHasTurns, bottomHasTurns: true)
+            }
+        }
+    }
+
+    /// The button in the strip: closes the issue that was opened in the project, without asking (R96, R97).
+    /// A closed issue is forgotten; what went wrong becomes the message of the project.
+    func closeIssue(of id: Project.ID) {
+        guard let issue = info.issue(id), janitor.begin(issue) else { return }
+        Task {
+            let result = await janitor.closeIssue(issue)
+            janitor.end(issue)
+            // Another issue was opened in the project while this one closed.
+            guard info.issue(id) == issue else { return }
+            if result.closed { info.forgetIssue(for: id) }
+            info.setMessage(result.message, for: id)
+        }
     }
 
     /// Makes a running project the visible one. Leaving the previous one clears its waiting state, and so

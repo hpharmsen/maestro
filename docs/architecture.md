@@ -1,6 +1,6 @@
 # Architecture
 
-Maestro is a native Mac app that shows every Claude Code project as a tile: its icon with the name below it. The app finds the icons itself; a project without one shows its initials on its colour. A tile shows whether Claude is busy or waits for HP, and a click or shortcut opens the project with shells on the left and Claude on the right, each column split in up to three panes. Below the tiles bar a strip shows the links, the git state, the workflow step and an AI summary of the selected project.
+Maestro is a native Mac app that shows every Claude Code project as a tile: its icon with the name below it. The app finds the icons itself; a project without one shows its initials on its colour. A tile shows whether Claude is busy or waits for HP, and a click or shortcut opens the project with shells on the left and Claude on the right, each column split in up to three panes. Below the tiles bar a strip shows the links, the git state, the workflow step and an AI summary of the selected project. A fixed tile on the left shows the open Janitor issues; a click on one opens its project with `/janitor <nr> ` ready on the prompt.
 
 ## Two targets
 
@@ -43,17 +43,21 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 | `ProjectSummary.swift` | The summary file of a project and its fingerprint (per conversation its file and last message, and `HEAD`) |
 | `SummaryWriter.swift` | Decides whether a summary is needed, has `claude` write it and stores it |
 | `SummaryQueue.swift` | The projects that wait for a summary, one at a time |
-| `ProjectInfoStore.swift` | The memory of the strip: the data per project, open or closed, and the moments for a summary |
+| `ProjectInfoStore.swift` | The memory of the strip: the data per project, open or closed, the moments for a summary, and the Janitor issue and message of a project |
+| `JanitorIssue.swift` | One issue as `janitor list --json` prints it, its short description, and the two groups of the list in their order |
+| `JanitorClient.swift` | Finds the `janitor` CLI, reads the list and closes an issue; `JanitorError` and `JanitorCloseResult` |
+| `IssueRouting.swift` | From an issue to its project or folder (`route`), the Claude pane that gets the command (`IssuePane.choose`) and the command itself |
 
 ### Maestro
 
 | File | What it holds |
 |---|---|
 | `main.swift`, `AppDelegate.swift` | Start-up: store, first-start import, hook settings, events watcher, sound, and the summary round |
-| `MainWindowController.swift` | The window, the strip, the outer split with a split per column, every user action, the focus and the marks, and the loop that keeps the strip fresh |
+| `MainWindowController.swift` | The window, the strip, the outer split with a split per column, the Janitor page, every user action including opening and closing an issue, the focus and the marks, and the loop that keeps the strip fresh |
 | `PaneContainerView.swift` | Holds one terminal pane and draws its marks: focus border, dim layer, waiting border and the + and x buttons |
-| `ProjectStripView.swift` | SwiftUI strip with the links, git state, workflow step and summary of the selected project |
-| `TilesBarView.swift` | SwiftUI tiles bar with context menu, inactive dropdown and + |
+| `ProjectStripView.swift` | SwiftUI strip with the links, git state, workflow step and summary of the selected project, and the button that closes its Janitor issue |
+| `TilesBarView.swift` | SwiftUI tiles bar with the Janitor tile, context menu, inactive dropdown and + |
+| `JanitorPageView.swift` | `JanitorState`, what the Janitor page shows and whether it is in view, and the SwiftUI page with the two groups of issues |
 | `IconStore.swift` | The loaded icon per project, the search rounds, and the icon actions of the context menu |
 | `SessionManager.swift` | Starts the panes of running projects per slot of the layout, adds, closes, stops and restarts them, and remembers the conversation of every Claude pane |
 | `TerminalPaneView.swift`, `TerminalTheme.swift` | A SwiftTerm view per pane with the bundled fonts; the shell column has the dark WezTerm colours, the Claude column a light palette |
@@ -161,7 +165,7 @@ The context menu of a tile corrects the result. An image HP chooses gives `custo
 
 ## Project strip
 
-The strip sits between the tiles bar and the split, 62 points high whatever it shows, so arriving data never moves the terminals. The summary stands first, on the left; a narrow column on the right holds the git state with a dot (green when clean and pushed, orange otherwise), the workflow step and the links. It opens when a project goes from active to running. Cmd+I, 'Beeld > Projectstrook' and the button on the right of the tiles bar close and open it per project; the closed set lives in memory only. Opening and closing swaps one constraint and never touches the focus.
+The strip sits between the tiles bar and the split, 62 points high whatever it shows, so arriving data never moves the terminals. The summary stands first, on the left; a narrow column on the right holds the git state with a dot (green when clean and pushed, orange otherwise), the workflow step and the links, with the button for the Janitor issue of the project in the row of the links. It opens when a project goes from active to running and when an issue is opened in it. Cmd+I, 'Beeld > Projectstrook' and the button on the right of the tiles bar close and open it per project; the closed set lives in memory only. Opening and closing swaps one constraint and never touches the focus.
 
 All data lives in `ProjectInfoStore` per project id, so a late answer for one project never shows under another.
 
@@ -200,6 +204,19 @@ The conversations of a project are the `.jsonl` files directly in `~/.claude/pro
 - A `system` line with subtype `away_summary` after the last real message is the interim summary Claude Code wrote itself; it goes along.
 - Files run up to 20 MB with single lines over 1 MB. The reader goes backwards in blocks and decodes a line only when it holds `"type":"user"`, `"type":"assistant"` or `"subtype":"away_summary"` and not `"sourceToolAssistantUUID"`, which is in every tool result.
 
+## Janitor
+
+Janitor is HP's own tool that turns error mails and security findings into numbered issues. Maestro shows the open ones and brings HP to the right project; it never reads Janitor's files, only its CLI.
+
+- **The CLI.** `JanitorClient` calls `janitor list --json` (15 seconds) and `janitor close --json <nr>` (30 seconds). Both print their result as JSON on standard output, also on a failure, because `Subprocess` drops standard error. The CLI is `/usr/local/bin/janitor`, else a login shell is asked. The environment variable `MAESTRO_JANITOR` points a test run at a stub; a run of the built app without it closes real issues and throws real mail away.
+- **The tile.** The Janitor tile stands left of the project tiles, behind a line, with a fixed width, no context menu and no shortcut: Cmd+1 is still the first project tile. It has no badge and no waiting state.
+- **The page.** `JanitorPageView` is a fifth view under the bar, over the place of the strip and the split. `MainWindowController.showJanitor` leaves the visible project as `show` does, clears the selection and starts a load; `show` hides the page again. `refresh` keeps the page in view, so stopping or renaming a project leaves it there. The terminals of every project keep running.
+- **`JanitorState`** holds what the page shows: whether it is in view, the issues of the last load that succeeded, loading, the line of a failed load, the message of the last action, and the issues whose opening or closing runs. A round counter drops the late answer of an earlier load. The list is read when the tile is clicked and after every close from the page, never in the background. Every load tells `ProjectInfoStore.issuesLoaded` which issues are open, so an issue that was closed elsewhere is forgotten.
+- **Leaving no trace in `last-shown`.** `ProjectStore.deselect` clears the selection for the page without removing `last-shown`, so quitting on the page shows the last project again at the next start.
+- **Opening an issue.** A click on a row asks `JanitorIssue.route` for the project: the one on the folder of the issue, else the nearest one above it, inactive projects included; for a security issue the path of the finding goes first when it lies inside a project. Without such a project a new one is made on the folder with the Janitor project name, and its icon is searched. A folder that is unknown or gone gives a red line on the page and opens nothing. The project is selected, which makes it active, starts it and shows it; its strip opens and `ProjectInfoStore` remembers the issue for the project, in memory only.
+- **The prefill.** Once the top Claude pane has its session line, `TranscriptReader.read(projectPath:sessions:)` tells off the main thread whether its conversation has a turn of HP; only then is the conversation of a `--continue` known. `IssuePane.choose` then picks: the top pane without a turn, else a new pane below the bottom one, else in a full column the bottom pane without a turn, else nothing and the strip says 'Claude-kolom vol'. The chosen pane gets `/janitor <nr> ` on its prompt, not sent, and the focus; a new pane gets it at its own session line. In a folder with a trust dialog the session line only comes after the dialog, so nothing is typed into it.
+- **Closing.** The x on a row and the button 'Issue <nr> sluiten' in the strip both close without asking. From the page the list is read again; from the strip the issue is forgotten once it is closed, and the pane and its conversation stay. A close that failed leaves the issue and shows the error of the CLI; a close whose mail could not be thrown away shows 'mail niet weggegooid: <reason>'. On the page that line stands above the list until the next action there; in the strip it stands left of the button, cut off in the row with the full text in the tooltip, until the next issue is opened or closed in that project.
+
 ## Panes and sessions
 
 - A project has a `PaneLayout`: a shell column and a Claude column of 1 to 3 slots each. `SessionManager` keeps the views per column in the order of the slots. A new pane in the shell column is a shell, in the Claude column a Claude with a fresh conversation, always directly below the pane it came from. Adding and closing divide the column in equal parts.
@@ -222,13 +239,13 @@ The conversations of a project are the `.jsonl` files directly in `~/.claude/pro
 | `~/Library/Application Support/Maestro/projects.json` | Projects in the order they were added, with `status` active or inactive, and optionally `website`, `iconState` (`searched`, `custom` or `removed`) and `linkOverrides` (HP's own link per `live`, `localhost` and `git`; an empty text is a cleared link) and `panes` (per column the slots with their share of the height and, for Claude, the remembered `conversation`; without the field one shell and one Claude). The layout is saved when a pane is added or closed, after dragging a divider in a column and when a pane reports a new conversation; stopping a project leaves it in place. Running and the selection are never stored. |
 | `~/Library/Application Support/Maestro/icons/` | The icon of a project as `<project id>.png` |
 | `~/Library/Application Support/Maestro/summaries/` | The summary of a project as `<project id>.json`: text, moment and fingerprint |
-| `~/Library/Application Support/Maestro/last-shown` | The id of the project in view; at the next start that project starts and is shown again |
+| `~/Library/Application Support/Maestro/last-shown` | The id of the project in view; at the next start that project starts and is shown again. The Janitor page leaves it in place |
 | `~/Library/Application Support/Maestro/projects.corrupt.json` | An unreadable `projects.json`, set aside |
 | `~/Library/Application Support/Maestro/hooks.json` | The generated hook settings, rewritten at every start |
 | `~/Library/Application Support/Maestro/events` | The events file, emptied at every start; `tail -f` shows the hooks live |
 | User defaults `nl.harmsen.maestro` | Window frame (AppKit autosave) and the divider position per project (`divider.<uuid>`, a share of the width) |
 
-The environment variable `MAESTRO_SUPPORT` points the app at another folder instead of `~/Library/Application Support/Maestro`, for a test run that must not touch the real projects.
+The environment variable `MAESTRO_SUPPORT` points the app at another folder instead of `~/Library/Application Support/Maestro`, for a test run that must not touch the real projects. `MAESTRO_JANITOR` does the same for the `janitor` CLI.
 
 The first start (no `projects.json`) imports the projects from `~/.wezterm.lua` whose folder exists, as active tiles. After that the file always exists, so the import runs once.
 
