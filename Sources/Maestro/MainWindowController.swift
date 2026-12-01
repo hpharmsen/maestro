@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private static let autosaveName = "MainWindow"
     private static let minPaneHeight: CGFloat = 80
+    /// The width an issue pane gets when it is placed: the mail is at most 640 points wide, plus its margins.
+    private static let issueWidth: CGFloat = 680
 
     private let store: ProjectStore
     private let tracker: AttentionTracker
@@ -24,6 +26,8 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private static let kinds = [PaneKind.shell, .claude]
     /// Per project the slot that last had the focus, in memory only (KTD11).
     private var lastFocus: [Project.ID: PaneRef] = [:]
+    /// Per project the issue pane between its two columns, in memory only; it is no slot of the layout.
+    private var issuePanes: [Project.ID: IssuePaneView] = [:]
     private let hint = NSTextField(labelWithString: "Kies een project in de balk, of zoek er een met Cmd+P.")
     private var strip = NSView()
     /// The split starts below the strip or below the bar; exactly one of the two is active (KTD1).
@@ -224,6 +228,7 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     }
 
     /// Puts every pane of the project in a container in its column, with the dividers at the shares of the layout.
+    /// The issue pane of the project stands between the two columns, over the full height.
     private func placePanes(of id: Project.ID?) {
         let layout = id.map(sessions.layout) ?? PaneLayout()
         let views = Self.kinds.map { kind in id.map { sessions.panes(of: $0, kind: kind) } ?? [] }
@@ -237,11 +242,20 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
                 column.addArrangedSubview(PaneContainerView(pane: pane, target: self))
             }
         }
+        splitView.arrangedSubviews.filter { $0 is IssuePaneView }.forEach { $0.removeFromSuperview() }
         let isEmpty = views.allSatisfy(\.isEmpty)
         splitView.isHidden = isEmpty
         hint.isHidden = !isEmpty
         guard let id, !isEmpty else { return }
-        splitView.setPosition(splitView.bounds.width * dividerFraction(of: id), ofDividerAt: 0)
+        if let issuePane = issuePanes[id] { splitView.insertArrangedSubview(issuePane, at: 1) }
+        splitView.adjustSubviews()
+        let shell = splitView.bounds.width * dividerFraction(of: id)
+        splitView.setPosition(shell, ofDividerAt: 0)
+        if issuePanes[id] != nil {
+            // The shell keeps its share; the issue pane takes at most half of what is left, Claude gets the rest.
+            let rest = splitView.bounds.width - shell - 2 * splitView.dividerThickness
+            splitView.setPosition(shell + splitView.dividerThickness + min(Self.issueWidth, rest / 2), ofDividerAt: 1)
+        }
         for (column, kind) in zip(columns, Self.kinds) {
             column.adjustSubviews()
             let slots = layout.slots(kind)
@@ -323,12 +337,14 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
 
     /// The one place where a running project stops; its summary follows in the background.
     private func stopSessions(of id: Project.ID) {
+        issuePanes[id] = nil
         sessions.stop(id)
         info.stopped(id)
     }
 
     func remove(_ id: Project.ID) {
         store.remove(id)
+        issuePanes[id] = nil
         UserDefaults.standard.removeObject(forKey: Self.dividerKey(id))
         icons.forget(id)
         info.forget(id)
@@ -449,8 +465,8 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     }
 
     /// A click on an issue of the Janitor page: opens its project, new when no project lies on or above its
-    /// folder, with the strip open, and puts the command ready in a Claude pane. A row whose opening or
-    /// closing runs ignores the click.
+    /// folder, with the strip open, shows the issue between the two columns and puts the command ready
+    /// in a Claude pane. A row whose opening or closing runs ignores the click.
     func openIssue(_ issue: JanitorIssue) {
         guard janitor.begin(issue.id) else { return }
         defer { janitor.end(issue.id) }
@@ -462,51 +478,48 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
             project = store.add(path: path, name: issue.project)
             icons.search(project.id)
         }
+        // Before the project is shown, so its panes are placed once, next to the issue pane. A second issue in
+        // the project takes the place of the first.
+        let pane = IssuePaneView(issue: issue.id, project: issue.project, target: self)
+        issuePanes[project.id] = pane
         select(project.id)
         // The folder is gone, and `SessionManager.start` already said so.
-        guard store.status(of: project.id) == .running else { return }
+        guard store.status(of: project.id) == .running else { return issuePanes[project.id] = nil }
         // HP may have closed the strip of a project that already ran; the button and the message live there (KTD11).
         if !info.isOpen { toggleStrip(nil) }
         info.rememberIssue(issue.id, for: project.id)
+        Task { [janitor] in pane.show(html: await janitor.html(issue.id)) }
         prefill(issue, in: project)
     }
 
+    /// The x of the issue pane: takes it away; the issue itself stays open.
+    @objc func closeIssuePane(_ sender: Any?) {
+        guard let id = store.selectedID else { return }
+        issuePanes[id] = nil
+        refresh()
+    }
+
     /// Puts the command of an issue on the prompt of the Claude pane that `IssuePane` chooses, once that pane
-    /// takes input (R94). Whether a pane has a turn of HP is only asked after its session line (KTD10).
+    /// takes input (R94). Whether the top pane has a turn of HP is only asked after its session line (KTD10).
     private func prefill(_ issue: JanitorIssue, in project: Project) {
         let id = project.id
-        /// Runs the work with whether the conversation of a pane has a turn of HP, unless the issue was
-        /// closed or replaced meanwhile. The conversation file is read off the main thread.
-        func whenRead(_ view: TerminalPaneView, run work: @escaping (Bool) -> Void) {
-            sessions.whenReady(view.spec.pane) { [weak self] conversation in
-                Task {
-                    let hasTurns = await Task.detached {
-                        !TranscriptReader().read(projectPath: project.path, sessions: [conversation]).isEmpty
-                    }.value
-                    if self?.info.issue(id) == issue.id { work(hasTurns) }
-                }
-            }
-        }
-        func choose(topHasTurns: Bool, bottomHasTurns: Bool) {
-            let panes = sessions.panes(of: id, kind: .claude)
-            guard let top = panes.first, let bottom = panes.last else { return }
-            switch IssuePane.choose(slots: panes.count, topHasTurns: topHasTurns, bottomHasTurns: bottomHasTurns) {
-            case .top: sessions.prefill(issue.prefill, in: top.spec.pane)
-            case .bottom: sessions.prefill(issue.prefill, in: bottom.spec.pane)
-            case .full: info.setMessage("Claude-kolom vol", for: id)
-            case .split:
-                guard sessions.addPane(below: bottom), let new = sessions.panes(of: id, kind: .claude).last?.spec.pane else { return }
-                sessions.whenReady(new) { [sessions] _ in sessions.prefill(issue.prefill, in: new) }
-            }
-        }
         guard let top = sessions.panes(of: id, kind: .claude).first else { return }
-        whenRead(top) { [sessions] topHasTurns in
-            let panes = sessions.panes(of: id, kind: .claude)
-            // The bottom pane only counts in a full column whose top pane is in use.
-            if topHasTurns, panes.count >= PaneLayout.maxSlots, let bottom = panes.last {
-                whenRead(bottom) { choose(topHasTurns: true, bottomHasTurns: $0) }
-            } else {
-                choose(topHasTurns: topHasTurns, bottomHasTurns: true)
+        sessions.whenReady(top.spec.pane) { [weak self, sessions] conversation in
+            Task {
+                // The conversation file is read off the main thread.
+                let topHasTurns = await Task.detached {
+                    !TranscriptReader().read(projectPath: project.path, sessions: [conversation]).isEmpty
+                }.value
+                let panes = sessions.panes(of: id, kind: .claude)
+                // The issue was closed or replaced meanwhile.
+                guard self?.info.issue(id) == issue.id, let top = panes.first, let bottom = panes.last else { return }
+                switch IssuePane.choose(slots: panes.count, topHasTurns: topHasTurns) {
+                case .top: sessions.prefill(issue.prefill, in: top.spec.pane)
+                case .bottom: sessions.whenReady(bottom.spec.pane) { _ in sessions.prefill(issue.prefill, in: bottom.spec.pane) }
+                case .split:
+                    guard sessions.addPane(below: bottom), let new = sessions.panes(of: id, kind: .claude).last?.spec.pane else { return }
+                    sessions.whenReady(new) { _ in sessions.prefill(issue.prefill, in: new) }
+                }
             }
         }
     }
@@ -520,7 +533,11 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
             janitor.end(issue)
             // Another issue was opened in the project while this one closed.
             guard info.issue(id) == issue else { return }
-            if result.closed { info.forgetIssue(for: id) }
+            if result.closed {
+                info.forgetIssue(for: id)
+                issuePanes[id] = nil
+                if store.selectedID == id { refresh() }
+            }
             info.setMessage(result.message, for: id)
         }
     }

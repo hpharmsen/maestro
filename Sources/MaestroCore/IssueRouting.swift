@@ -12,15 +12,13 @@ public enum IssueRoute: Equatable, Sendable {
 
 /// Which Claude pane gets the prefill of an issue.
 public enum IssuePane: Equatable, Sendable {
-    case top, split, bottom, full
+    case top, split, bottom
 
-    /// The top pane when its conversation has no turn of HP, else a new pane under the bottom one; in a full
-    /// column the bottom pane when that has no turn of HP. The bottom pane is only asked when it matters.
-    public static func choose(slots: Int, maxSlots: Int = PaneLayout.maxSlots, topHasTurns: Bool,
-                              bottomHasTurns: @autoclosure () -> Bool) -> IssuePane {
-        if !topHasTurns { return .top }
-        if slots < maxSlots { return .split }
-        return bottomHasTurns() ? .full : .bottom
+    /// A single pane when its conversation has no turn of HP, else a new pane under it; with two or more
+    /// panes the bottom one, whatever its conversation holds.
+    public static func choose(slots: Int, topHasTurns: Bool) -> IssuePane {
+        if slots > 1 { return .bottom }
+        return topHasTurns ? .split : .top
     }
 }
 

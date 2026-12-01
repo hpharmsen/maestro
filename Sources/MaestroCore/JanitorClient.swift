@@ -99,6 +99,13 @@ public struct JanitorClient: Sendable {
         return try? JSONDecoder().decode(JanitorIssueDetail.self, from: Data(output.utf8))
     }
 
+    /// One issue as the HTML document of its mail; nil when Janitor does not give it.
+    public func html(_ id: String) async -> String? {
+        guard let output = try? await call(["show", id, "--html"], timeout: 15),
+              !output.allSatisfy(\.isWhitespace) else { return nil }
+        return output
+    }
+
     /// Closes an issue; a failure is a result that is not closed, with the reason in `error`.
     public func close(_ id: String) async -> JanitorCloseResult {
         var exitCode: Int32 = 0

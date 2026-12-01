@@ -151,6 +151,9 @@ import SwiftUI
         }
     }
 
+    /// One issue as the HTML document of its mail; nil when Janitor does not give it.
+    func html(_ id: String) async -> String? { try? await janitor().html(id) }
+
     /// The client, searched once and again after a failed search.
     private func janitor() async throws -> JanitorClient {
         if let client { return client }
