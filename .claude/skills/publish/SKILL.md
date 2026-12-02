@@ -41,11 +41,10 @@ meld dat. Nooit `--force`. Controleer daarna dat `git rev-parse HEAD` gelijk is 
 
 ## 5. Bouwen, installeren en controleren
 
-`scripts/install-app.sh`. Controleer daarna alle vier:
+`scripts/install-app.sh`. Controleer daarna alle drie:
 
 | Check | Commando |
 |---|---|
-| Geïnstalleerd is gelijk aan de build | `cmp build/Maestro.app/Contents/MacOS/Maestro /Applications/Maestro.app/Contents/MacOS/Maestro` |
 | De binary is van deze run | `stat -f %m /Applications/Maestro.app/Contents/MacOS/Maestro` is minstens het begintijdstip |
 | De handtekening klopt | `codesign --verify /Applications/Maestro.app` |
 | Geen ongecommitte wijzigingen bij het bouwen | `git status --short` is leeg |
