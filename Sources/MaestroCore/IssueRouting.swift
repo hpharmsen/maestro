@@ -36,11 +36,14 @@ extension JanitorIssue {
 
     /// The project or the folder of the issue. The finding of a security issue goes first when it lies inside
     /// the folder of a project; else the project path of Janitor counts, which must be known and exist.
+    /// Without a project on or above that path the project with the name Janitor uses is the route: Janitor
+    /// may keep the issues of a project in a folder outside it.
     public func route(in projects: [Project]) -> IssueRoute {
         if isSecurity, let project = Project.nearest(to: findingPath, in: projects) { return .project(project) }
         guard let parts = Project.components(of: path) else { return .unknown("Janitor kent geen folder van project \(project)") }
         let folder = NSString.path(withComponents: parts)
         guard pathExists else { return .unknown("De folder \(folder) bestaat niet") }
-        return Project.nearest(to: folder, in: projects).map(IssueRoute.project) ?? .folder(folder)
+        let named = projects.first { $0.name.caseInsensitiveCompare(project) == .orderedSame }
+        return (Project.nearest(to: folder, in: projects) ?? named).map(IssueRoute.project) ?? .folder(folder)
     }
 }

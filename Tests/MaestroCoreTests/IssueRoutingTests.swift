@@ -41,6 +41,19 @@ private let voorbeeld = project("Voorbeeld", "/tmp/proj/voorbeeld")
     #expect(issue().route(in: [klanten, project("Diep", "/tmp/proj/voorbeeld/diep")]) == .folder("/tmp/proj/voorbeeld"))
 }
 
+@Test func withoutProjectOnTheFolderTheProjectWithTheNameOfJanitorIsTheRoute() {
+    // Janitor keeps the issues of a project in a folder that is not the folder of the project itself.
+    let named = project("VOORBEELD", "/tmp/elders/voorbeeld")
+    #expect(issue(path: "/tmp/inbox").route(in: [klanten, named]) == .project(named))
+    #expect(issue(path: "/tmp/inbox", source: "security", findingPath: "/tmp/los/bestand").route(in: [klanten, named])
+        == .project(named))
+}
+
+@Test func projectOnTheFolderWinsOverTheOneWithTheName() {
+    let named = project("voorbeeld", "/tmp/elders/voorbeeld"), onFolder = project("Inbox", "/tmp/inbox")
+    #expect(issue(path: "/tmp/inbox").route(in: [named, onFolder]) == .project(onFolder))
+}
+
 @Test func folderWhoseNameOnlyStartsTheSameIsNoMatch() {
     #expect(issue(path: "/tmp/proj/xy").route(in: [project("X", "/tmp/proj/x")]) == .folder("/tmp/proj/xy"))
 }
