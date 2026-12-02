@@ -176,6 +176,7 @@ extension JanitorCloseResult {
 struct JanitorPageView: View {
     private static let red = adaptive(light: "#CF222E", dark: "#FF7B72")
     private static let teal = adaptive(light: "#0F766E", dark: "#35C2B1")
+    private static let purple = adaptive(light: "#8250DF", dark: "#A371F7")
     private static let line = Color(nsColor: .separatorColor)
     /// The widest the text of the list gets, so a line stays readable in a wide window.
     private static let readingWidth: CGFloat = 900
@@ -189,8 +190,8 @@ struct JanitorPageView: View {
                 notices
                 if let issues = state.issues {
                     let groups = JanitorIssue.groups(issues)
-                    group("Fouten", groups.errors, empty: "Geen fouten open")
-                    group("Security", groups.security, empty: "Geen security-issues open").padding(.top, 24)
+                    group("Fouten", Self.red, groups.errors, empty: "Geen fouten open")
+                    group("Security", Self.purple, groups.security, empty: "Geen security-issues open").padding(.top, 24)
                 }
             }
             .frame(maxWidth: Self.readingWidth, alignment: .leading)
@@ -217,10 +218,10 @@ struct JanitorPageView: View {
     }
 
     /// One heading with the number of issues behind it and its rows, or one gray line without issues.
-    private func group(_ title: String, _ issues: [JanitorIssue], empty: String) -> some View {
+    private func group(_ title: String, _ color: Color, _ issues: [JanitorIssue], empty: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.system(size: 16, weight: .semibold))
+                Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(color)
                 Text("\(issues.count)").font(.system(size: 14)).monospacedDigit().foregroundStyle(.secondary)
             }
             .padding(.bottom, 8)
@@ -282,7 +283,7 @@ struct JanitorPageView: View {
         /// The number, the project or the severity with the place of the finding, the status, the date and the close button.
         private var facts: some View {
             HStack(alignment: .center, spacing: 8) {
-                Text("#\(issue.id)").monospacedDigit().font(Self.titleFont).foregroundStyle(JanitorPageView.red)
+                Text("#\(issue.id)").monospacedDigit().font(Self.titleFont).foregroundStyle(.primary)
                 if issue.isSecurity {
                     if !issue.severity.isEmpty { severity }
                     // Where the finding is, else the project.
