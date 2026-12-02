@@ -10,18 +10,6 @@ public enum IssueRoute: Equatable, Sendable {
     case unknown(String)
 }
 
-/// Which Claude pane gets the prefill of an issue.
-public enum IssuePane: Equatable, Sendable {
-    case top, split, bottom
-
-    /// A single pane when its conversation has no turn of HP, else a new pane under it; with two or more
-    /// panes the bottom one, whatever its conversation holds.
-    public static func choose(slots: Int, topHasTurns: Bool) -> IssuePane {
-        if slots > 1 { return .bottom }
-        return topHasTurns ? .split : .top
-    }
-}
-
 extension Project {
     /// The project on this path, or else the one whose folder lies nearest above it; inactive projects count.
     public static func nearest(to path: String, in projects: [Project]) -> Project? {
@@ -40,10 +28,11 @@ extension Project {
 }
 
 extension JanitorIssue {
-    /// What stands in the prompt of the chosen pane: the command with the number and a space, not sent.
+    /// What stands in the prompt of the bottom Claude pane, not sent: the command with the number and a line feed,
+    /// which Claude Code takes as a new line in the prompt, so what HP types comes on the line below.
     public var prefill: String { Self.prefill(for: id) }
 
-    public static func prefill(for id: String) -> String { "/janitor \(id) " }
+    public static func prefill(for id: String) -> String { "/janitor \(id)\n" }
 
     /// The project or the folder of the issue. The finding of a security issue goes first when it lies inside
     /// the folder of a project; else the project path of Janitor counts, which must be known and exist.

@@ -499,28 +499,15 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         refresh()
     }
 
-    /// Puts the command of an issue on the prompt of the Claude pane that `IssuePane` chooses, once that pane
-    /// takes input (R94). Whether the top pane has a turn of HP is only asked after its session line (KTD10).
+    /// Puts the command of an issue on the prompt of the bottom Claude pane, once that pane takes input (R94).
+    /// A click on an issue never adds a pane.
     private func prefill(_ issue: JanitorIssue, in project: Project) {
         let id = project.id
-        guard let top = sessions.panes(of: id, kind: .claude).first else { return }
-        sessions.whenReady(top.spec.pane) { [weak self, sessions] conversation in
-            Task {
-                // The conversation file is read off the main thread.
-                let topHasTurns = await Task.detached {
-                    !TranscriptReader().read(projectPath: project.path, sessions: [conversation]).isEmpty
-                }.value
-                let panes = sessions.panes(of: id, kind: .claude)
-                // The issue was closed or replaced meanwhile.
-                guard self?.info.issue(id) == issue.id, let top = panes.first, let bottom = panes.last else { return }
-                switch IssuePane.choose(slots: panes.count, topHasTurns: topHasTurns) {
-                case .top: sessions.prefill(issue.prefill, in: top.spec.pane)
-                case .bottom: sessions.whenReady(bottom.spec.pane) { _ in sessions.prefill(issue.prefill, in: bottom.spec.pane) }
-                case .split:
-                    guard sessions.addPane(below: bottom), let new = sessions.panes(of: id, kind: .claude).last?.spec.pane else { return }
-                    sessions.whenReady(new) { _ in sessions.prefill(issue.prefill, in: new) }
-                }
-            }
+        guard let bottom = sessions.panes(of: id, kind: .claude).last?.spec.pane else { return }
+        sessions.whenReady(bottom) { [weak self, sessions] _ in
+            // The issue was closed or replaced meanwhile.
+            guard self?.info.issue(id) == issue.id else { return }
+            sessions.prefill(issue.prefill, in: bottom)
         }
     }
 

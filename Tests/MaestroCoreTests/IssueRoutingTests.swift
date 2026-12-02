@@ -107,24 +107,9 @@ func issueWithoutProjectPathGivesAReason(path: String) {
     #expect(issue(pathExists: false).route(in: [voorbeeld]) == .unknown("De folder /tmp/proj/voorbeeld bestaat niet"))
 }
 
-// MARK: - The pane
-
-@Test func onePaneWithoutTurnsIsTheTopPane() {
-    #expect(IssuePane.choose(slots: 1, topHasTurns: false) == .top)
-}
-
-@Test func onePaneWithTurnsSplits() {
-    #expect(IssuePane.choose(slots: 1, topHasTurns: true) == .split)
-}
-
-@Test(arguments: [2, 3], [false, true])
-func twoOrMorePanesReuseTheBottomPane(slots: Int, topHasTurns: Bool) {
-    #expect(IssuePane.choose(slots: slots, topHasTurns: topHasTurns) == .bottom)
-}
-
 // MARK: - The prefill
 
-@Test func prefillIsTheCommandWithTheNumberAndASpace() {
-    #expect(issue().prefill == "/janitor 00364 ")
-    #expect(JanitorIssue.prefill(for: "00012") == "/janitor 00012 ")
+@Test func prefillIsTheCommandWithTheNumberAndANewline() {
+    #expect(issue().prefill == "/janitor 00364\n")
+    #expect(JanitorIssue.prefill(for: "00012") == "/janitor 00012\n")
 }
