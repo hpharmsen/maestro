@@ -116,9 +116,10 @@ final class TerminalPaneView: LocalProcessTerminalView {
         request.openDefault(isRelativeToPane ? spec.resolvedLink(request.link) : nil)
     }
 
-    /// Puts text on the prompt, without Enter, and takes the focus.
+    /// Puts text on the prompt, without Enter, and takes the focus. It goes in as a paste, bracketed where the
+    /// program asked for that: Claude dropped a typed line feed, a pasted one stays.
     func prefill(_ text: String) {
-        send(txt: text)
+        pasteText(text)
         window?.makeFirstResponder(self)
     }
 
