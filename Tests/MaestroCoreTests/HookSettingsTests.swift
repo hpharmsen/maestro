@@ -71,7 +71,10 @@ private func runHook(_ event: String, pane: PaneID, events: URL, payload: String
     process.environment = ["MAESTRO_PANE": pane.rawValue, "MAESTRO_EVENTS": events.path]
     process.standardInput = stdin
     try process.run()
-    stdin.fileHandleForWriting.write(Data(payload.utf8))
+    // A state hook never reads its payload; when it ends before the write, that must be an error here
+    // and not a SIGPIPE that ends the whole test run.
+    _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+    try? stdin.fileHandleForWriting.write(contentsOf: Data(payload.utf8))
     try stdin.fileHandleForWriting.close()
     process.waitUntilExit()
     #expect(process.terminationStatus == 0)
