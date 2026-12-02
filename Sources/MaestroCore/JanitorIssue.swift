@@ -22,9 +22,6 @@ public struct JanitorIssue: Codable, Equatable, Sendable, Identifiable {
         case pathExists = "path_exists", findingPath = "finding_path"
     }
 
-    /// The order of the severities; an unknown one comes last.
-    private static let severities = ["critical", "high", "medium", "low"]
-
     public init(id: String, project: String = "", source: String = "", status: String = "", updated: String = "",
                 subject: String = "", path: String = "", pathExists: Bool = false, severity: String = "",
                 findingPath: String = "") {
@@ -58,13 +55,10 @@ public struct JanitorIssue: Codable, Equatable, Sendable, Identifiable {
         return line[prefix.upperBound...].trimmingCharacters(in: .whitespaces)
     }
 
-    /// The two groups of the list: the errors with the last updated first, the security issues with the
-    /// highest severity first and within one severity the last updated first.
+    /// The two groups of the list, each with the lowest number first.
     public static func groups(_ issues: [JanitorIssue]) -> (errors: [JanitorIssue], security: [JanitorIssue]) {
-        // The dates of Janitor are ISO 8601, so they sort as text.
-        let newestFirst = issues.sorted { $0.updated > $1.updated }
-        func rank(_ issue: JanitorIssue) -> Int { severities.firstIndex(of: issue.severity) ?? severities.count }
-        // The sort is stable, so the last updated stays first within one severity.
-        return (newestFirst.filter { !$0.isSecurity }, newestFirst.filter(\.isSecurity).sorted { rank($0) < rank($1) })
+        // The numbers have leading zeros of no fixed length, so they sort as numbers; one that is no number comes last.
+        let byNumber = issues.sorted { (Int($0.id) ?? .max, $0.id) < (Int($1.id) ?? .max, $1.id) }
+        return (byNumber.filter { !$0.isSecurity }, byNumber.filter(\.isSecurity))
     }
 }

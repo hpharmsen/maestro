@@ -70,24 +70,20 @@ func outputThatIsNoListOfIssuesThrows(output: String) {
     #expect(groups.security.map(\.id) == ["2"])
 }
 
-@Test func securityIsOrderedBySeverityThenByLastUpdate() {
+@Test func bothGroupsAreOrderedByNumberWhateverSeverityOrLastUpdate() {
     let groups = JanitorIssue.groups([
-        issue("1", source: "security", updated: "2026-01-09T10:00:00", severity: "low"),
-        issue("2", source: "security", updated: "2026-01-08T10:00:00", severity: "vreemd"),
-        issue("3", source: "security", updated: "2026-01-01T10:00:00", severity: "medium"),
-        issue("4", source: "security", updated: "2026-01-02T10:00:00", severity: "high"),
-        issue("5", source: "security", updated: "2026-01-03T10:00:00", severity: "high"),
-        issue("6", source: "security", updated: "2026-01-01T10:00:00", severity: "critical"),
-        issue("7", source: "security", updated: "2026-01-09T10:00:00", severity: ""),
+        issue("00012", updated: "2026-01-01T10:00:00"), issue("00007", updated: "2026-01-09T10:00:00"),
+        issue("00009", source: "security", updated: "2026-01-09T10:00:00", severity: "low"),
+        issue("00003", source: "security", updated: "2026-01-01T10:00:00", severity: "critical"),
+        issue("00010", source: "security", updated: "2026-01-05T10:00:00", severity: "high"),
     ])
-    #expect(groups.security.map(\.id) == ["6", "5", "4", "3", "1", "7", "2"])
-    #expect(groups.errors.isEmpty)
+    #expect(groups.errors.map(\.id) == ["00007", "00012"])
+    #expect(groups.security.map(\.id) == ["00003", "00009", "00010"])
 }
 
-@Test func errorsAreOrderedByLastUpdate() {
-    let groups = JanitorIssue.groups([issue("1", updated: "2026-01-02T10:00:00"), issue("2", updated: "2026-01-03T10:00:00"),
-                                      issue("3", source: "email", updated: "2026-01-01T10:00:00")])
-    #expect(groups.errors.map(\.id) == ["2", "1", "3"])
+@Test func numbersAreOrderedAsNumbersAndOneThatIsNoNumberComesLast() {
+    let groups = JanitorIssue.groups([issue("100"), issue("vreemd"), issue("0099"), issue("2")])
+    #expect(groups.errors.map(\.id) == ["2", "0099", "100", "vreemd"])
 }
 
 @Test func noIssuesGiveTwoEmptyGroups() {
