@@ -5,6 +5,9 @@ import SwiftUI
 /// A hosting view that never takes the focus, so a click in it leaves the typing in the terminal pane (KTD5).
 final class PassiveHostingView<Content: View>: NSHostingView<Content> {
     override var acceptsFirstResponder: Bool { false }
+
+    // NSHostingView also answers a hit test while hidden; the hidden Janitor page then took every click in the panes.
+    override func hitTest(_ point: NSPoint) -> NSView? { isHidden ? nil : super.hitTest(point) }
 }
 
 /// The strip below the tiles bar: the summary of the selected project first, then its git state, workflow step and links,
