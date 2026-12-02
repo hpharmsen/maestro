@@ -175,6 +175,7 @@ extension JanitorCloseResult {
 /// the appearance of the view, so the page reads in light and in dark.
 struct JanitorPageView: View {
     private static let red = adaptive(light: "#CF222E", dark: "#FF7B72")
+    private static let teal = adaptive(light: "#0F766E", dark: "#35C2B1")
     private static let line = Color(nsColor: .separatorColor)
     /// The widest the text of the list gets, so a line stays readable in a wide window.
     private static let readingWidth: CGFloat = 900
@@ -239,6 +240,8 @@ struct JanitorPageView: View {
     private struct IssueRow: View {
         /// How far the light under the pointer reaches outside the text, into the margin of the page.
         private static let inset: CGFloat = 10
+        /// The number and the project stand out from the other facts.
+        private static let titleFont = Font.system(size: 15, weight: .semibold)
 
         let issue: JanitorIssue
         let summary: JanitorSummary?
@@ -279,16 +282,17 @@ struct JanitorPageView: View {
         /// The number, the project or the severity with the place of the finding, the status, the date and the close button.
         private var facts: some View {
             HStack(alignment: .center, spacing: 8) {
-                Text(issue.id).monospacedDigit()
+                Text("#\(issue.id)").monospacedDigit().font(Self.titleFont).foregroundStyle(JanitorPageView.red)
                 if issue.isSecurity {
                     if !issue.severity.isEmpty { severity }
                     // Where the finding is, else the project.
                     Text(issue.findingPath.isEmpty ? issue.project : Self.tail(of: issue.findingPath))
-                        .fontWeight(.medium)
+                        .font(Self.titleFont)
+                        .foregroundStyle(JanitorPageView.teal)
                         .truncationMode(.head)
                         .help(issue.findingPath)
                 } else {
-                    Text(issue.project).fontWeight(.medium)
+                    Text(issue.project).font(Self.titleFont).foregroundStyle(JanitorPageView.teal)
                 }
                 Spacer(minLength: 12)
                 // 'awaiting-user' waits for HP, so it stands out from 'open'.

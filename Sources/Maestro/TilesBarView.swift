@@ -22,7 +22,7 @@ struct TilesBarView: View {
     var body: some View {
         HStack(spacing: 2) {
             // Always there and never part of the project tiles: no shortcut, no context menu (R82).
-            JanitorTile(isSelected: janitor.isShown)
+            JanitorTile(isSelected: janitor.isShown, hasIssues: janitor.issues?.isEmpty == false)
                 .onTapGesture { actions.showJanitor() }
             Rectangle().fill(Color(hex: "#D0D7DE")).frame(width: 1).padding(.vertical, 8).padding(.horizontal, 3)
             ForEach(Array(store.barProjects.enumerated()), id: \.element.id) { index, project in
@@ -162,20 +162,39 @@ private struct TileView: View {
     }
 }
 
-/// The fixed tile that shows the Janitor page: a symbol with the name below it, in the shape of a project tile.
+/// The fixed tile that shows the Janitor page: the broom with the name below it, in the shape of a project tile;
+/// greyed like a project that does not run when no issue is open.
 private struct JanitorTile: View {
+    /// The broom of the icon of the Janitor project (`icons/janitor.svg`), on red instead of teal.
+    private static let icon = NSImage(data: Data("""
+        <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'>
+        <defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>
+        <stop offset='0' stop-color='#F0605A'/><stop offset='1' stop-color='#A8201A'/></linearGradient></defs>
+        <rect width='128' height='128' fill='url(#g)'/>
+        <g transform='translate(2 -5) rotate(35 64 64)'>
+        <rect x='60' y='6' width='8' height='66' rx='4' fill='#C98A4B' stroke='#8A5A2B' stroke-width='1.5'/>
+        <path d='M50 72 H78 L94 118 H34 Z' fill='#F4CF5A' stroke='#B8891F' stroke-width='1.5' stroke-linejoin='round'/>
+        <g stroke='#B8891F' stroke-width='1.6' stroke-linecap='round'>
+        <path d='M56 80 L45 116'/><path d='M61 80 L56 116'/><path d='M67 80 L72 116'/><path d='M72 80 L83 116'/></g>
+        <rect x='47' y='67' width='34' height='11' rx='3.5' fill='#B5462F'/>
+        <path d='M49 72.5 H79' stroke='#7F2A1A' stroke-width='1.5'/>
+        </g>
+        </svg>
+        """.utf8)) ?? NSImage()
+
     let isSelected: Bool
+    let hasIssues: Bool
 
     var body: some View {
         VStack(spacing: 2) {
-            Image(systemName: "wrench.and.screwdriver.fill")
-                .font(.system(size: 16))
-                .foregroundStyle(TileView.ink)
+            Image(nsImage: Self.icon).resizable().interpolation(.high)
                 .frame(width: 36, height: 36)
-                .background(Color(hex: "#D0D7DE"), in: IconArea.shape)
+                .clipShape(IconArea.shape)
+                .grayscale(hasIssues ? 0 : 1)
+                .opacity(hasIssues ? 1 : 0.45)
             Text("Janitor")
                 .font(.system(size: 10, weight: isSelected ? .bold : .regular))
-                .foregroundStyle(TileView.ink)
+                .foregroundStyle(TileView.ink.opacity(hasIssues ? 1 : 0.5))
         }
         .frame(width: 52)
         .frame(maxHeight: .infinity)
