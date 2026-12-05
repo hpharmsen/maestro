@@ -33,8 +33,11 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     /// The split starts below the strip or below the bar; exactly one of the two is active (KTD1).
     private var splitBelowStrip = NSLayoutConstraint()
     private var splitBelowBar = NSLayoutConstraint()
-    /// The loop that keeps git state and workflow step of the selected project fresh (KTD9).
+    /// The loop that keeps the selected project fresh: git state and workflow step with an open strip,
+    /// the git state alone with a closed one (KTD9).
     private var loop: Task<Void, Never>?
+    /// The round that fetches the git state of every project in the bar, every minute, also in the background.
+    private var barRound: Task<Void, Never>?
 
     init(store: ProjectStore, tracker: AttentionTracker, sessions: SessionManager, icons: IconStore,
          info: ProjectInfoStore, janitor: JanitorState) {
@@ -68,6 +71,12 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
             if store.selectedID == id { refresh(focus: focus) }
         }
         refresh()
+        barRound = Task { [info] in
+            while !Task.isCancelled {
+                await info.pollBar()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
         // The project that was in view at the last quit or restart starts again and is shown.
         if let id = store.lastShownID { select(id) }
     }
@@ -193,15 +202,16 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         window?.contentView?.layoutSubtreeIfNeeded()
     }
 
-    /// Starts the loop again with a round right away: first everything of the project, then every five seconds
-    /// its git state and workflow step. It ends by itself without selection, with a closed strip or in the background.
+    /// Starts the loop again with a round right away, then one every five seconds. With an open strip the first
+    /// round fetches everything of the project and the later ones its git state and workflow step; with a closed
+    /// strip every round fetches the git state alone. It ends by itself without selection or in the background.
     private func restartLoop() {
         loop?.cancel()
         loop = Task { [store, info] in
             var isFirstRound = true
             while !Task.isCancelled, let id = store.selectedID,
-                  ProjectInfoStore.loopMayRun(selected: id, isOpen: info.isOpen, appInFront: NSApp.isActive) {
-                if isFirstRound { await info.refresh(id) } else { await info.poll(id) }
+                  ProjectInfoStore.loopMayRun(selected: id, appInFront: NSApp.isActive) {
+                if !info.isOpen { await info.pollGit(id) } else if isFirstRound { await info.refresh(id) } else { await info.poll(id) }
                 isFirstRound = false
                 try? await Task.sleep(for: .seconds(5))
             }

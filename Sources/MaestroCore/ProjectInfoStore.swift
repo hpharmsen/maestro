@@ -69,13 +69,26 @@ public struct ProjectInfo: Equatable, Sendable {
     /// Fetches git state and workflow step off the main actor; the result of a cancelled round is thrown away.
     public func poll(_ id: Project.ID) async {
         guard let project = store.project(id) else { return }
-        let folder = URL(fileURLWithPath: project.path)
-        async let git = GitState.fetch(in: folder, run: run)
-        async let step = WorkflowStep.detect(in: folder, run: run)
-        let found = await (git: git, step: step)
+        async let step = WorkflowStep.detect(in: URL(fileURLWithPath: project.path), run: run)
+        await pollGit(id)
+        let found = await step
         guard isCurrent(id) else { return }
-        infos[id, default: ProjectInfo()].git = found.git
-        infos[id, default: ProjectInfo()].step = found.step
+        infos[id, default: ProjectInfo()].step = found
+    }
+
+    /// Fetches only the git state of one project; workflow step and links stay as they are.
+    public func pollGit(_ id: Project.ID) async {
+        guard let project = store.project(id) else { return }
+        let found = await GitState.fetch(in: URL(fileURLWithPath: project.path), run: run)
+        guard isCurrent(id) else { return }
+        infos[id, default: ProjectInfo()].git = found
+    }
+
+    /// One round over the projects in the bar: the git state of each, side by side.
+    public func pollBar() async {
+        await withTaskGroup(of: Void.self) { group in
+            for project in store.barProjects { group.addTask { await self.pollGit(project.id) } }
+        }
     }
 
     /// Whether a result that was awaited may still be stored: the task runs on and the project still exists.
@@ -92,9 +105,9 @@ public struct ProjectInfo: Equatable, Sendable {
         if closed.remove(id) == nil { closed.insert(id) }
     }
 
-    /// Whether the loop that polls git state and workflow step may run.
-    public nonisolated static func loopMayRun(selected: Project.ID?, isOpen: Bool, appInFront: Bool) -> Bool {
-        selected != nil && isOpen && appInFront
+    /// Whether the loop that keeps the selected project fresh may run, with an open or a closed strip.
+    public nonisolated static func loopMayRun(selected: Project.ID?, appInFront: Bool) -> Bool {
+        selected != nil && appInFront
     }
 
     // MARK: The issue of a project
