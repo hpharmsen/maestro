@@ -38,7 +38,8 @@ import os
         let janitor = JanitorState(info: info, supportFolder: support) { try await JanitorClient.find(run: Subprocess.run) }
         let windowController = MainWindowController(store: store, tracker: tracker, sessions: sessions,
                                                     icons: IconStore(store: store, support: support), info: info,
-                                                    janitor: janitor)
+                                                    janitor: janitor,
+                                                    commands: CommandBarState(supportFolder: support))
         self.sessions = sessions
         self.info = info
         self.janitor = janitor

@@ -123,6 +123,12 @@ final class TerminalPaneView: LocalProcessTerminalView {
         window?.makeFirstResponder(self)
     }
 
+    /// Sends Enter after a prefill. Claude Code takes an Enter that arrives together with a paste as part of
+    /// the paste and leaves the text on the prompt, so the Enter follows a moment later.
+    func submit() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.send(txt: "\r") }
+    }
+
     /// Starts the process of the spec; a new spec restarts the pane under a new pane id.
     func start(_ newSpec: LaunchSpec? = nil) {
         if let newSpec { spec = newSpec }

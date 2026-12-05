@@ -123,6 +123,15 @@ import SwiftTerm
     /// Puts text on the prompt of a pane, without Enter, and gives the pane the focus.
     func prefill(_ text: String, in pane: PaneID) { view(of: pane)?.prefill(text) }
 
+    /// Puts text on the prompt of a pane where Claude takes input and gives it the focus; with `submit` Enter
+    /// follows. False for a pane without session line: an Enter in the trust dialog would end Claude.
+    @discardableResult func send(_ text: String, to pane: PaneID, submit: Bool) -> Bool {
+        guard conversations[pane] != nil, let view = view(of: pane) else { return false }
+        view.prefill(text)
+        if submit { view.submit() }
+        return true
+    }
+
     /// Stops every session of a project and makes it active; the layout stays in the store.
     func stop(_ id: Project.ID) {
         columns.removeValue(forKey: id)?.values.joined().forEach(hangUp)
