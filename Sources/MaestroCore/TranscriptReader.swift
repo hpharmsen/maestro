@@ -156,15 +156,15 @@ public struct TranscriptReader: Sendable {
     public func read(projectPath: String) -> Transcript {
         let folder = folder(for: projectPath)
         var bytesRead = 0
-        var candidates: [(file: URL, timestamp: String?)] = []
+        var candidates: [(file: URL, timestamp: String)] = []
         for file in newestFirst(in: folder) where candidates.count < Self.maxCandidates {
             let scan = scan(file, maxTurns: 0)
             bytesRead += scan.bytesRead
-            if scan.isCLI { candidates.append((file, scan.timestamp)) }
+            // A file without a real message is no candidate: a `/clear` in every pane leaves that many of them.
+            if scan.isCLI, let timestamp = scan.timestamp { candidates.append((file, timestamp)) }
         }
         // All timestamps are ISO 8601 in UTC, so they sort as text.
-        let latest = candidates.compactMap { candidate in candidate.timestamp.map { (candidate.file, $0) } }.max { $0.1 < $1.1 }
-        guard let file = latest?.0 else {
+        guard let file = candidates.max(by: { $0.timestamp < $1.timestamp })?.file else {
             return Transcript(turns: [], awaySummary: nil, fileName: nil, lastMessageUUID: nil, lastMessageTimestamp: nil,
                               bytesRead: bytesRead)
         }

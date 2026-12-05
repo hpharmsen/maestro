@@ -211,6 +211,20 @@ func folderNameReplacesEverythingButLettersAndDigits(path: String, name: String)
     #expect(reader.read(projectPath: projectPath).fileName == "cli.jsonl")
 }
 
+/// 'Afsluiten' leaves a cleared conversation per Claude pane, all newer than the conversation HP worked in.
+@Test func clearedConversationsDoNotCountAsOneOfTheThreeNewest() throws {
+    let (reader, folder) = try makeProject()
+    var old = Conversation(hour: 1)
+    old.user("maak de knop blauw")
+    try write(old.text, to: folder, name: "old.jsonl", age: 9)
+    for index in 1...3 {
+        var cleared = Conversation(hour: 2)
+        cleared.clearEnvelope()
+        try write(cleared.text, to: folder, name: "cleared\(index).jsonl", age: Double(index))
+    }
+    #expect(reader.read(projectPath: projectPath).fileName == "old.jsonl")
+}
+
 @Test func onlyTheThreeNewestFilesAreCandidates() throws {
     let (reader, folder) = try makeProject()
     for index in 1...4 {

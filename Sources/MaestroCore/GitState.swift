@@ -1,5 +1,8 @@
 import Foundation
 
+/// The dot on a project tile: work that is not committed, or commits that are not pushed.
+public enum GitDot: Sendable, Equatable { case uncommitted, unpushed }
+
 /// Where the repository of a project stands: branch, changed files, unpushed commits and the commit of HEAD.
 public struct GitState: Sendable, Equatable {
     /// What git reports as branch when HEAD is detached.
@@ -19,6 +22,12 @@ public struct GitState: Sendable, Equatable {
         self.changedFiles = changedFiles
         self.unpushed = unpushed
         self.head = head
+    }
+
+    /// The dot this state calls for; a branch without upstream counts as unpushed, and uncommitted wins.
+    public var dot: GitDot? {
+        if changedFiles > 0 { return .uncommitted }
+        return unpushed == 0 ? nil : .unpushed
     }
 
     /// The state of the repository in a folder; nil when git fails, which means the folder is no repository.

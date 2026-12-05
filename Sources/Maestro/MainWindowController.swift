@@ -18,6 +18,7 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private let info: ProjectInfoStore
     private let commandKey = CommandKeyState()
     private let janitor: JanitorState
+    private let commands: CommandBarState
     /// The Janitor page, over the place of the strip and the columns while it is in view (KTD7).
     private var janitorPage = NSView()
     /// The outer split with the shell column and the Claude column; each column is a split of its panes (KTD7).
@@ -26,6 +27,8 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private static let kinds = [PaneKind.shell, .claude]
     /// Per project the slot that last had the focus, in memory only (KTD11).
     private var lastFocus: [Project.ID: PaneRef] = [:]
+    /// Per project the index of the Claude pane that last had the focus; a click in a shell leaves it.
+    private var lastClaude: [Project.ID: Int] = [:]
     /// Per project the issue pane between its two columns, in memory only; it is no slot of the layout.
     private var issuePanes: [Project.ID: IssuePaneView] = [:]
     private let hint = NSTextField(labelWithString: "Kies een project in de balk, of zoek er een met Cmd+P.")
@@ -33,12 +36,16 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     /// The split starts below the strip or below the bar; exactly one of the two is active (KTD1).
     private var splitBelowStrip = NSLayoutConstraint()
     private var splitBelowBar = NSLayoutConstraint()
-    /// The loop that keeps git state and workflow step of the selected project fresh (KTD9).
+    /// The loop that keeps the selected project fresh: git state and workflow step with an open strip,
+    /// the git state alone with a closed one (KTD9).
     private var loop: Task<Void, Never>?
+    /// The round that fetches the git state of every project in the bar, every minute, also in the background.
+    private var barRound: Task<Void, Never>?
 
     init(store: ProjectStore, tracker: AttentionTracker, sessions: SessionManager, icons: IconStore,
-         info: ProjectInfoStore, janitor: JanitorState) {
+         info: ProjectInfoStore, janitor: JanitorState, commands: CommandBarState) {
         self.janitor = janitor
+        self.commands = commands
         self.store = store
         self.tracker = tracker
         self.sessions = sessions
@@ -64,10 +71,16 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         trackCommandKey()
         sessions.onPanesChanged = { [weak self] id, focus in
             guard let self else { return }
-            lastFocus[id] = focus.flatMap(sessions.locate)?.ref
+            remember(focus.flatMap(sessions.locate)?.ref, for: id)
             if store.selectedID == id { refresh(focus: focus) }
         }
         refresh()
+        barRound = Task { [info] in
+            while !Task.isCancelled {
+                await info.pollBar()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
         // The project that was in view at the last quit or restart starts again and is shown.
         if let id = store.lastShownID { select(id) }
     }
@@ -95,8 +108,11 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
             column.isVertical = false
             column.dividerStyle = .thin
             column.delegate = self
-            splitView.addArrangedSubview(column)
         }
+        let commandBar = PassiveHostingView(rootView: CommandBarView(state: commands, actions: self))
+        commandBar.sizingOptions = []
+        splitView.addArrangedSubview(columns[0])
+        splitView.addArrangedSubview(ClaudeColumnView(column: columns[1], bar: commandBar))
         hint.textColor = .secondaryLabelColor
         guard let content = window.contentView else { return }
         for view in [bar, strip, splitView, hint, janitorPage] {
@@ -193,15 +209,16 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         window?.contentView?.layoutSubtreeIfNeeded()
     }
 
-    /// Starts the loop again with a round right away: first everything of the project, then every five seconds
-    /// its git state and workflow step. It ends by itself without selection, with a closed strip or in the background.
+    /// Starts the loop again with a round right away, then one every five seconds. With an open strip the first
+    /// round fetches everything of the project and the later ones its git state and workflow step; with a closed
+    /// strip every round fetches the git state alone. It ends by itself without selection or in the background.
     private func restartLoop() {
         loop?.cancel()
         loop = Task { [store, info] in
             var isFirstRound = true
             while !Task.isCancelled, let id = store.selectedID,
-                  ProjectInfoStore.loopMayRun(selected: id, isOpen: info.isOpen, appInFront: NSApp.isActive) {
-                if isFirstRound { await info.refresh(id) } else { await info.poll(id) }
+                  ProjectInfoStore.loopMayRun(selected: id, appInFront: NSApp.isActive) {
+                if !info.isOpen { await info.pollGit(id) } else if isFirstRound { await info.refresh(id) } else { await info.poll(id) }
                 isFirstRound = false
                 try? await Task.sleep(for: .seconds(5))
             }
@@ -281,9 +298,15 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     /// Remembers the slot with the focus for its project and redraws the marks.
     private func focusChanged() {
         if let pane = window?.firstResponder as? TerminalPaneView, case let (id, ref)? = sessions.locate(pane) {
-            lastFocus[id] = ref
+            remember(ref, for: id)
         }
         updateMarks()
+    }
+
+    /// Remembers the slot that has the focus in a project, and its index when it is a Claude pane.
+    private func remember(_ ref: PaneRef?, for id: Project.ID) {
+        lastFocus[id] = ref
+        if let ref, ref.kind == .claude { lastClaude[id] = ref.index }
     }
 
     /// Brings the focus and waiting marks and the buttons of the visible panes up to date.
@@ -316,6 +339,28 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         stopSessions(of: id)
         if store.selectedID == id { store.select(nil) }
         showOrRefresh(next)
+    }
+
+    /// 'Afsluiten': sends `/clear` to every Claude pane that takes input and stops the project once each gave
+    /// its new session line, or after three seconds, so the next start begins with empty conversations.
+    func clearAndStop(_ id: Project.ID) {
+        var pending = Set(sessions.panes(of: id, kind: .claude).map(\.spec.pane)
+            .filter { sessions.send("/clear", to: $0, submit: true) })
+        var isDone = false
+        let finish = { [weak self] in
+            // HP may have stopped the project himself meanwhile, or started it again after this stop.
+            guard let self, !isDone else { return }
+            isDone = true
+            if store.status(of: id) == .running { stop(id) }
+        }
+        guard !pending.isEmpty else { return finish() }
+        for pane in pending {
+            sessions.atNextSession(of: pane) { _ in
+                pending.remove(pane)
+                if pending.isEmpty { finish() }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish() }
     }
 
     /// Moves a project out of the bar; a running one is stopped first.
@@ -511,6 +556,40 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         }
     }
 
+    /// A click on a button of the command bar: puts the command on the prompt of the active Claude pane and
+    /// sends it; with Shift it only stands ready, with a space behind it so HP can type on. A pane that takes
+    /// no input yet gets nothing and the Mac beeps.
+    func runCommand(_ command: String) {
+        guard let id = store.selectedID else { return }
+        let panes = sessions.panes(of: id, kind: .claude)
+        let active = CommandBar.activePane(focused: focusedPane.flatMap(sessions.locate)?.ref,
+                                           lastUsed: lastClaude[id], count: panes.count)
+        let isReady = NSEvent.modifierFlags.contains(.shift)
+        let isSent = active.map { sessions.send(command + (isReady ? " " : ""), to: panes[$0].spec.pane, submit: !isReady) }
+        if isSent != true { NSSound.beep() }
+    }
+
+    /// The edit button of the command bar: the commands in a text field, one per line. Saving replaces the
+    /// buttons at once, in every project.
+    func editCommands() {
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 180))
+        text.string = commands.text
+        text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        text.isRichText = false
+        text.allowsUndo = true
+        // A command is taken literally: no curly quotes and no dash for two hyphens.
+        text.isAutomaticQuoteSubstitutionEnabled = false
+        text.isAutomaticDashSubstitutionEnabled = false
+        text.isAutomaticTextReplacementEnabled = false
+        text.autoresizingMask = .width
+        let scroll = NSScrollView(frame: text.frame)
+        scroll.documentView = text
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        let hint = "Eén commando per regel. Met titel=commando krijgt een knop een eigen titel."
+        if confirm("Knoppen van de commandobalk", hint: hint, field: scroll, focus: text) { commands.save(text.string) }
+    }
+
     /// The button in the strip: closes the issue that was opened in the project, without asking (R96, R97).
     /// A closed issue is forgotten; what went wrong becomes the message of the project.
     func closeIssue(of id: Project.ID) {
@@ -544,12 +623,18 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private func ask(_ title: String, value: String) -> String? {
         let field = NSTextField(string: value)
         field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        return confirm(title, field: field, focus: field) ? field.stringValue : nil
+    }
+
+    /// Shows a dialog around a field, with the focus in it; true when HP saves.
+    private func confirm(_ title: String, hint: String = "", field: NSView, focus: NSView) -> Bool {
         let alert = NSAlert()
         alert.messageText = title
+        alert.informativeText = hint
         alert.accessoryView = field
         alert.addButton(withTitle: "Bewaar")
         alert.addButton(withTitle: "Annuleer")
-        alert.window.initialFirstResponder = field
-        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+        alert.window.initialFirstResponder = focus
+        return alert.runModal() == .alertFirstButtonReturn
     }
 }

@@ -11,7 +11,12 @@ import MaestroCore
             item("Herstart Maestro", #selector(AppDelegate.restart(_:)), ""),
             item("Stop Maestro", #selector(NSApplication.terminate(_:)), "q"),
         ]))
+        // Herstel, Opnieuw and Knip serve the text field of the command bar; a terminal pane takes none of them.
         menu.addItem(submenu("Bewerken", [
+            item("Herstel", Selector(("undo:")), "z"),
+            item("Opnieuw", Selector(("redo:")), "Z"),
+            .separator(),
+            item("Knip", #selector(NSText.cut(_:)), "x"),
             item("Kopieer", #selector(NSText.copy(_:)), "c"),
             item("Plak", #selector(NSText.paste(_:)), "v"),
             item("Selecteer alles", #selector(NSText.selectAll(_:)), "a"),

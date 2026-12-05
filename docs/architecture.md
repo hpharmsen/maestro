@@ -35,7 +35,7 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 | `PaneLayout.swift` | The panes of a project: per column 1 to 3 slots with a share of the height and, for Claude, the remembered conversation; add, close, equalize and the neighbour in a direction |
 | `FuzzyMatcher.swift` | Scoring for the Cmd+P finder |
 | `Subprocess.swift` | Starts a program and returns its output without blocking a thread; the injected `ProcessRunner` type |
-| `GitState.swift` | Branch, changed files, unpushed commits and `HEAD` of a folder, and the web page of a remote |
+| `GitState.swift` | Branch, changed files, unpushed commits and `HEAD` of a folder, the dot a tile shows for it (`GitDot`), and the web page of a remote |
 | `LocalhostGuesser.swift` | The local address of a project, from the port in its `runlocal.sh` |
 | `ProjectLinks.swift` | The live, localhost and git link: HP's own link per kind, else the one the app finds |
 | `WorkflowStep.swift` | The step in the hp workflow, from `docs/` and the worktrees |
@@ -43,25 +43,27 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 | `ProjectSummary.swift` | The summary file of a project and its fingerprint (per conversation its file and last message, and `HEAD`) |
 | `SummaryWriter.swift` | Decides whether a summary is needed, has `claude` write it and stores it; `LockedClaude`, the locked-down `claude` call |
 | `SummaryQueue.swift` | The projects that wait for a summary, one at a time |
-| `ProjectInfoStore.swift` | The memory of the strip: the data per project, open or closed, the moments for a summary, and the Janitor issue and message of a project |
+| `ProjectInfoStore.swift` | The memory of the strip and the tiles: the data per project, open or closed, the round that fetches the git state of every project in the bar, the moments for a summary, and the Janitor issue and message of a project |
 | `JanitorIssue.swift` | One issue as `janitor list --json` prints it, its short description, and the two groups of the list in their order |
 | `JanitorClient.swift` | Finds the `janitor` CLI, reads the list, reads one issue as JSON or as HTML and closes an issue; `JanitorError`, `JanitorIssueDetail` and `JanitorCloseResult` |
 | `JanitorSummary.swift` | The summary of one issue: which issues need one, the input for the model, reading its answer, and the file `janitor-summaries.json` |
 | `IssueRouting.swift` | From an issue to its project or folder (`route`), and the command it puts ready |
+| `CommandBar.swift` | The command bar: from its text to buttons, the file `commands.txt`, and the Claude pane a button works on |
 
 ### Maestro
 
 | File | What it holds |
 |---|---|
 | `main.swift`, `AppDelegate.swift` | Start-up: store, first-start import, hook settings, events watcher, sound, and the summary round |
-| `MainWindowController.swift` | The window, the strip, the outer split with a split per column and the issue pane between them, the Janitor page, every user action including opening and closing an issue, the focus and the marks, and the loop that keeps the strip fresh |
+| `MainWindowController.swift` | The window, the strip, the outer split with a split per column and the issue pane between them, the Janitor page, every user action including opening and closing an issue, a click on a button of the command bar and 'Afsluiten', the focus and the marks, the loop that keeps the selected project fresh and the round over the bar |
 | `PaneContainerView.swift` | Holds one terminal pane and draws its marks: focus border, dim layer, waiting border and the + and x buttons |
 | `IssuePaneView.swift` | One Janitor issue as its mail: a bar with the number, the project and a close button, and a web view without JavaScript whose links open in the default browser |
 | `ProjectStripView.swift` | SwiftUI strip with the links, git state, workflow step and summary of the selected project, and the button that closes its Janitor issue |
-| `TilesBarView.swift` | SwiftUI tiles bar with the Janitor tile, context menu, inactive dropdown and + |
+| `TilesBarView.swift` | SwiftUI tiles bar with the Janitor tile, the git dot per tile, context menu, inactive dropdown and + |
+| `CommandBarView.swift` | `CommandBarState`, the text of the command bar; the SwiftUI bar with its buttons and the edit button; `ClaudeColumnView`, the Claude column with the bar below it |
 | `JanitorPageView.swift` | `JanitorState`, what the Janitor page shows, whether it is in view and the background round for the list and the summaries, and the SwiftUI page with the two groups of issues |
 | `IconStore.swift` | The loaded icon per project, the search rounds, and the icon actions of the context menu |
-| `SessionManager.swift` | Starts the panes of running projects per slot of the layout, adds, closes, stops and restarts them, and remembers the conversation of every Claude pane |
+| `SessionManager.swift` | Starts the panes of running projects per slot of the layout, adds, closes, stops and restarts them, remembers the conversation of every Claude pane, and sends text to a pane that takes input |
 | `TerminalPaneView.swift`, `TerminalTheme.swift` | A SwiftTerm view per pane with the bundled fonts; the shell column has the dark WezTerm colours, the Claude column a light palette |
 | `QuickOpenPanel.swift` | The Cmd+P finder as a sheet |
 | `MainMenu.swift` | All shortcuts as menu items |
@@ -136,6 +138,9 @@ The session line of a pane is the sign that Claude takes input there. `SessionMa
 - In a folder Claude has never seen, the trust dialog came up and no session line appeared while it was open, 16 seconds in one run and 30 in another. The session line came 0.7 seconds after the dialog was confirmed, and text sent at that line was on the prompt in the same way. So work that waits for the session line never types into the trust dialog.
 - The trust dialog opens with `No, exit` selected, so a bare Enter there ends Claude.
 - A `/clear` in that pane gave a second session line with a new id. `SessionManager` then knows the new conversation, and nothing was typed again.
+- Enter after a paste: `/clear` as a bracketed paste with `\r` in the same turn of the run loop stayed on the prompt with the command menu open, three times out of three. With the `\r` 20, 50, 100 or 200 milliseconds later it was sent every time, seen as a new session line. `TerminalPaneView.submit` waits 100 milliseconds.
+- A `/clear` sent while Claude ran a tool took effect at once: the new session line came within a second.
+- While Claude shows a question with choices (`AskUserQuestion`), a paste lands in the option 'Type something' and an Enter after it answers the question with the pasted text. No preselected option is confirmed. The tracker cannot tell this state from a prompt that waits.
 
 ### Three ways a Claude starts
 
@@ -182,7 +187,13 @@ All data lives in `ProjectInfoStore` per project id, so a late answer for one pr
 
 A link HP sets or clears through the context menu of the strip is stored in `linkOverrides` and wins from then on; 'Links opnieuw zoeken' forgets them. A plan counts as built once a commit touches something outside `docs/`, the commit that added the plan included; commits whose message starts with `publish` do not count.
 
-One loop keeps the strip fresh: a round, five seconds of waiting, again. It runs only for the selected project, with an open strip and the app in front, and starts again with a round right away on a selection, on opening the strip and when the app comes to the front. That follows a turn of Claude and what HP types in the shell without watching either.
+One loop keeps the selected project fresh: a round, five seconds of waiting, again. It runs only with the app in front, and starts again with a round right away on a selection, on opening or closing the strip and when the app comes to the front. With an open strip the first round fetches everything and the later ones git state and workflow step; with a closed strip every round fetches the git state alone (`pollGit`), which is one `git status`. That follows a turn of Claude and what HP types in the shell without watching either.
+
+### The git dot on a tile
+
+Every project tile shows a dot at the bottom right of its icon: orange for changed or new files, else yellow for commits the upstream misses or a branch without upstream (a detached `HEAD` and a repository without remote included), else none. `GitState.dot` holds that rule. The tile reads the same field of `ProjectInfoStore` as the strip, so the two never disagree; a folder that is no repository or is gone has no state and no dot. The dot is drawn after the dimming, so it keeps its colour on a tile that does not run, and sits opposite the waiting dot and the spinner at the top right.
+
+A second task, the bar round (`pollBar`), fetches the git state of every project in the bar side by side when the window opens and every 60 seconds after that, also in the background and with a closed strip. Maestro never fetches from a remote, so the dot does not show a branch that is behind.
 
 ### Summary
 
@@ -201,7 +212,7 @@ Four moments bring a summary up to date: a project stops, the app starts (all pr
 
 The conversations of a project are the `.jsonl` files directly in `~/.claude/projects/<folder>/`, where the folder is the real project path with every character outside letters and digits as a hyphen. This is not a public format; `TranscriptReader` keeps all names in one place and skips every line it does not understand.
 
-- The last conversation is not the newest file: resuming without saying anything moves the modification time, and `/clear` starts a new, empty file. The reader takes the three newest files with `entrypoint` `cli` and picks the one whose last real message is the newest.
+- The last conversation is not the newest file: resuming without saying anything moves the modification time, and `/clear` starts a new, empty file. The reader takes the three newest files with `entrypoint` `cli` that hold a real message and picks the one whose last real message is the newest. A file without a real message is no candidate: 'Afsluiten' leaves one per Claude pane, all newer than the conversation HP worked in.
 - A real message of HP is a `user` line without `isMeta`, `isCompactSummary` or a `tool_result` block, not a task notification, and not text that Claude Code wrapped itself (`<command-name>`, `<local-command-stdout>`, `<bash-input>` and the like). A real message of Claude is an `assistant` line with a text block, not `<synthetic>` and not an API error.
 - A `system` line with subtype `away_summary` after the last real message is the interim summary Claude Code wrote itself; it goes along.
 - Files run up to 20 MB with single lines over 1 MB. The reader goes backwards in blocks and decodes a line only when it holds `"type":"user"`, `"type":"assistant"` or `"subtype":"away_summary"` and not `"sourceToolAssistantUUID"`, which is in every tool result.
@@ -225,6 +236,10 @@ Janitor is HP's own tool that turns error mails and security findings into numbe
 
 ## Panes and sessions
 
+- The Claude column sits in a `ClaudeColumnView` with the command bar below it, 30 points high; that view, not the column, is the arranged subview of the outer split. The bar is no pane, so it has no divider and the shares of the column stay those of its panes. It belongs to the window, so every project shows the same buttons; a project that does not run and the Janitor page show no split and so no bar.
+- The buttons are the parse of `commands.txt`: one per line, `title=command` split on the first `=`, else the line is both. Without the file the four of a first start show (`/clear`, `/hp:build`, `/hp:handoff`, `/hp:pickup`); a saved empty text gives none. Buttons that do not fit scroll sideways; the edit button stays on the right. It opens a dialog with the text in a text view; 'Bewaar' writes the file and redraws the bar. 'Bewerken' has 'Herstel', 'Opnieuw' and 'Knip' for that field.
+- A click on a button works on the active Claude pane (`CommandBar.activePane`): the Claude pane with the focus, else the one that last had it, else the top one. The window keeps that index per project next to the slot that last had the focus, which a click in a shell overwrites. `SessionManager.send` pastes the command through `prefill` and has `submit` send Enter; with Shift the command gets a space behind it and no Enter, so HP can type on. A pane whose session line was not seen gets nothing and the Mac beeps, so nothing is typed into the trust dialog. A command comes behind text that already stands on the prompt.
+- 'Afsluiten' in the context menu of a running tile (`clearAndStop`) sends `/clear` to every Claude pane that takes input and stops the project when each gave its new session line (`SessionManager.atNextSession`), or after three seconds. The layout then remembers the empty conversations, so the next start resumes those. A pane that takes no input is skipped. The summary still describes the work before the `/clear`: `TranscriptReader` passes over conversations without a real message.
 - A project has a `PaneLayout`: a shell column and a Claude column of 1 to 3 slots each. `SessionManager` keeps the views per column in the order of the slots. A new pane in the shell column is a shell, in the Claude column a Claude with a fresh conversation, always directly below the pane it came from. Adding and closing divide the column in equal parts.
 - The window is an outer `NSSplitView` with the two columns side by side; each column is an `NSSplitView` of its own with horizontal dividers, and every terminal sits in a `PaneContainerView`. The outer divider is saved in the user defaults, the dividers of a column as shares in the layout. Both are saved only while HP drags (`leftMouseDragged`): layout passes report shifts too, and at launch those left a pane 0 points high. A column divider also needs a pane that moved a point or more, because resizing the window shifts the shares by pixel rounding. A pane is at least 80 points high while dragging.
 - The container draws an accent border on the pane with the focus and dims the other panes with a layer in their own background colour, so the dark shell and the light Claude both stay readable. A waiting Claude without the focus gets an orange border. While the mouse is over a pane, a + and an x show in its top right corner; there is no x on the last pane of a column and no + in a full column. The marks are redrawn after a focus change and after every round of hook events, never by polling.
@@ -246,6 +261,7 @@ Janitor is HP's own tool that turns error mails and security findings into numbe
 | `~/Library/Application Support/Maestro/icons/` | The icon of a project as `<project id>.png` |
 | `~/Library/Application Support/Maestro/summaries/` | The summary of a project as `<project id>.json`: text, moment and fingerprint |
 | `~/Library/Application Support/Maestro/janitor-summaries.json` | The summary per open Janitor issue, by its number: `description`, `action` and the `updated` of the issue it was made for |
+| `~/Library/Application Support/Maestro/commands.txt` | The text of the command bar exactly as HP typed it, one command per line; missing until the first save |
 | `~/Library/Application Support/Maestro/last-shown` | The id of the project in view; at the next start that project starts and is shown again. The Janitor page leaves it in place |
 | `~/Library/Application Support/Maestro/projects.corrupt.json` | An unreadable `projects.json`, set aside |
 | `~/Library/Application Support/Maestro/hooks.json` | The generated hook settings, rewritten at every start |

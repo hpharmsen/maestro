@@ -225,6 +225,48 @@ private let oid = "0123456789abcdef0123456789abcdef01234567"
     #expect(!FileManager.default.fileExists(atPath: repo.appendingPathComponent(".git/index.lock").path))
 }
 
+// MARK: - Dot
+
+@Test(arguments: [
+    (changedFiles: 2, unpushed: 3, dot: GitDot.uncommitted),
+    (changedFiles: 0, unpushed: 3, dot: .unpushed),
+    (changedFiles: 0, unpushed: 0, dot: nil),
+    (changedFiles: 0, unpushed: nil, dot: .unpushed),
+    (changedFiles: 1, unpushed: nil, dot: .uncommitted),
+] as [(changedFiles: Int, unpushed: Int?, dot: GitDot?)])
+func dotPrefersUncommittedOverUnpushed(example: (changedFiles: Int, unpushed: Int?, dot: GitDot?)) {
+    let state = GitState(branch: "main", changedFiles: example.changedFiles, unpushed: example.unpushed, head: oid)
+    #expect(state.dot == example.dot)
+}
+
+@Test func dotOfANewUntrackedFileWithoutUpstreamIsUncommitted() {
+    #expect(GitState.parse("# branch.oid \(oid)\n# branch.head main\n? los.txt\n").dot == .uncommitted)
+}
+
+@Test func dotOfACleanDetachedHeadIsUnpushed() {
+    #expect(GitState.parse("# branch.oid \(oid)\n# branch.head (detached)\n").dot == .unpushed)
+}
+
+@Test func dotFollowsAChangeFromEditToCommitToPush() async throws {
+    let root = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let origin = try await makeRepo("origin.git", in: root, bare: true)
+    let repo = try await makeRepo(in: root)
+    try await commit("eerste.txt", in: repo)
+    try await git("remote", "add", "origin", origin.path, in: repo)
+    try await git("push", "--set-upstream", "origin", "main", in: repo)
+
+    try Data("anders".utf8).write(to: repo.appendingPathComponent("eerste.txt"))
+    #expect(await GitState.fetch(in: repo, run: Subprocess.run)?.dot == .uncommitted)
+
+    try await git("commit", "-am", "wijzig eerste.txt", in: repo)
+    #expect(await GitState.fetch(in: repo, run: Subprocess.run)?.dot == .unpushed)
+
+    try await git("push", in: repo)
+    let pushed = try #require(await GitState.fetch(in: repo, run: Subprocess.run))
+    #expect(pushed.dot == nil)
+}
+
 // MARK: - Browsable URL
 
 @Test func browsableURLOfRemotes() {
