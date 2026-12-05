@@ -29,7 +29,7 @@ struct TilesBarView: View {
                 TileView(project: project, icon: icons.images[project.id],
                          shortcut: commandKey.isDown ? Self.shortcut(forTile: index) : "",
                          isRunning: store.status(of: project.id) == .running, isSelected: store.selectedID == project.id,
-                         attention: tracker.state(of: project.id))
+                         attention: tracker.state(of: project.id), dot: info.info(project.id).git?.dot)
                     .onTapGesture { actions.select(project.id) }
                     .contextMenu { contextMenu(for: project) }
             }
@@ -122,6 +122,7 @@ private struct TileView: View {
     let isRunning: Bool
     let isSelected: Bool
     let attention: AttentionState
+    let dot: GitDot?
 
     static let ink = Color(hex: "#24292F")
 
@@ -146,6 +147,10 @@ private struct TileView: View {
                         if attention == .busy { BusySpinner() }
                     }
                     .offset(x: 7, y: -7)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    // After the dimming, so the dot keeps its color on a tile that does not run.
+                    if let dot { GitDotMark(dot: dot).offset(x: 3, y: 3) }
                 }
             Text(project.name)
                 .font(.system(size: 10, weight: isSelected ? .bold : .regular))
@@ -251,6 +256,18 @@ private struct WaitingDot: View {
             .onAppear {
                 withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { isDimmed = true }
             }
+    }
+}
+
+/// Work that is not on the remote: orange when it is not committed, yellow when it is not pushed.
+private struct GitDotMark: View {
+    let dot: GitDot
+
+    var body: some View {
+        Circle()
+            .fill(Color(hex: dot == .uncommitted ? "#BC4C00" : "#D4A72C"))
+            .overlay(Circle().stroke(.white, lineWidth: 1.5))
+            .frame(width: 9, height: 9)
     }
 }
 
