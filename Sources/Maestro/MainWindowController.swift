@@ -360,7 +360,7 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
                 if pending.isEmpty { finish() }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: finish)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish() }
     }
 
     /// Moves a project out of the bar; a running one is stopped first.
