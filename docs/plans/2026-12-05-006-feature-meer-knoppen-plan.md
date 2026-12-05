@@ -1,5 +1,5 @@
 ---
-title: Git-stip op de tiles en commandobalk onder Claude - Plan
+title: Git-stip op de tiles, commandobalk onder Claude en Afsluiten - Plan
 type: feat
 date: 2026-12-05
 topic: meer-knoppen
@@ -9,13 +9,13 @@ origin: docs/brainstorms/2026-12-05-meer-knoppen-requirements.md
 execution: code
 ---
 
-# Git-stip op de tiles en commandobalk onder Claude - Plan
+# Git-stip op de tiles, commandobalk onder Claude en Afsluiten - Plan
 
 ## Goal Capsule
 
-- **Doel:** HP ziet in de tiles bar welke projecten nog werk hebben dat niet gecommit of niet gepusht is, en start zijn vaste slash-commando's in Claude met één klik.
-- **Middel:** een stip rechtsonder het icoon van elke tile, gevoed door één git-stand per project in `ProjectInfoStore` (KTD2), en een balk onder de Claude-kolom waarvan de knoppen uit één tekstbestand komen (KTD6).
-- **Autoriteit:** de eisen R110 tot en met R122 gaan voor op de KTD's, de KTD's op de units. HP beslist over productgedrag.
+- **Doel:** HP ziet in de tiles bar welke projecten nog werk hebben dat niet gecommit of niet gepusht is, start zijn vaste slash-commando's in Claude met één klik, en sluit een project af met lege gesprekken.
+- **Middel:** een stip rechtsonder het icoon van elke tile, gevoed door één git-stand per project in `ProjectInfoStore` (KTD2), en een balk onder de Claude-kolom waarvan de knoppen uit één tekstbestand komen (KTD6), en een menu-optie die `/clear` stuurt voordat het project stopt (KTD11).
+- **Autoriteit:** de eisen R110 tot en met R123 gaan voor op de KTD's, de KTD's op de units. HP beslist over productgedrag.
 - **Stop en vraag HP:** als Enter na een geplakt commando in de gebouwde app niet verstuurt, ook niet met de terugval uit KTD8. En als een eis alleen te halen is door `PaneLayout` of het opslaan van de pane-aandelen te veranderen.
 - **Uitvoering:** `/hp:build`. U1, U2 en U4 kunnen naast elkaar, elk in een eigen worktree. HP publiceert zelf.
 
@@ -23,15 +23,15 @@ execution: code
 
 ## Product Contract
 
-Product Contract ongewijzigd overgenomen uit `docs/brainstorms/2026-12-05-meer-knoppen-requirements.md`.
+Product Contract overgenomen uit `docs/brainstorms/2026-12-05-meer-knoppen-requirements.md`, met R123 en AE9 erbij.
 
 ### Summary
 
-Elke projecttile krijgt rechtsonder het icoon een stip: oranje bij ongecommit werk, geel bij commits die niet gepusht zijn, geen stip als alles op de remote staat. Dat geldt ook voor projecten die niet draaien. Onder de Claude-kolom komt een balk met knoppen voor slash-commando's. Een klik verstuurt het commando in de actieve Claude-pane, een shift-klik zet het alleen klaar op de prompt. Rechts in de balk staat een knop die een tekstveld opent met de commando's, één per regel, waarin `titel=commando` een knop een eigen titel geeft.
+Elke projecttile krijgt rechtsonder het icoon een stip: oranje bij ongecommit werk, geel bij commits die niet gepusht zijn, geen stip als alles op de remote staat. Dat geldt ook voor projecten die niet draaien. Onder de Claude-kolom komt een balk met knoppen voor slash-commando's. Een klik verstuurt het commando in de actieve Claude-pane, een shift-klik zet het alleen klaar op de prompt. Rechts in de balk staat een knop die een tekstveld opent met de commando's, één per regel, waarin `titel=commando` een knop een eigen titel geeft. Het contextmenu van een draaiende tile krijgt 'Afsluiten': eerst `/clear` in Claude, dan stoppen.
 
 ### Problem Frame
 
-De git-stand staat nu alleen in de projectstrook, en dus alleen van het gekozen project. Werk dat in een ander project is blijven liggen, valt pas op als HP die tile aanklikt. De vaste commando's van de hp-workflow typt HP elke keer opnieuw.
+De git-stand staat nu alleen in de projectstrook, en dus alleen van het gekozen project. Werk dat in een ander project is blijven liggen, valt pas op als HP die tile aanklikt. De vaste commando's van de hp-workflow typt HP elke keer opnieuw. En een gestopt project gaat bij de volgende start verder in het oude gesprek, ook als HP daar klaar mee was.
 
 ### Key Decisions
 
@@ -62,6 +62,10 @@ De git-stand staat nu alleen in de projectstrook, en dus alleen van het gekozen 
 - R121. Een regel met een `=` splitst op de eerste `=`: links de titel van de knop, rechts het commando. Een regel zonder `=` is titel en commando tegelijk. Spaties om titel en commando vervallen, lege regels geven geen knop.
 - R122. Passen de knoppen niet in de balk, dan blijft de bewerkknop rechts staan en zijn de overige knoppen te bereiken zonder dat de balk hoger wordt.
 
+**Afsluiten**
+
+- R123. Het contextmenu van een draaiende projecttile heeft tussen 'Stoppen' en 'Naar inactief' de optie 'Afsluiten'. Die verstuurt `/clear` in elke Claude-pane van het project en stopt het project daarna zoals 'Stoppen' dat doet. Bij de volgende start begint elke Claude-pane met een leeg gesprek.
+
 ### Acceptance Examples
 
 - AE1 (R111). Een project met twee gewijzigde bestanden en drie ongepushte commits toont een oranje stip. Na een commit wordt hij geel, na een push verdwijnt hij.
@@ -72,6 +76,8 @@ De git-stand staat nu alleen in de projectstrook, en dus alleen van het gekozen 
 - AE6 (R118). HP typt in de shell en klikt op `/hp:pickup`. Het commando gaat naar de Claude-pane waarin hij het laatst werkte.
 - AE7 (R121). De regel `commit en publish=/commit en draai daarna publish.sh` geeft een knop met de titel 'commit en publish' die `/commit en draai daarna publish.sh` verstuurt.
 - AE8 (R120). HP voegt in project A een regel toe en slaat op. De nieuwe knop staat ook in project B, en na een herstart van Maestro nog steeds.
+
+- AE9 (R123). HP kiest 'Afsluiten' op een project met twee Claude-panes. Het project stopt. HP start het opnieuw: beide panes tonen een leeg gesprek, niet het gesprek van voor het afsluiten.
 
 ### Assumptions
 
@@ -106,6 +112,8 @@ De git-stand staat nu alleen in de projectstrook, en dus alleen van het gekozen 
 - KTD8. **Een commando gaat erin als plakactie, via de bestaande `prefill`; een klik stuurt daarna Enter als aparte schrijfactie.** Shift-klik en klik delen zo één pad en verschillen alleen in die Enter (R116, R117). Een pane krijgt alleen iets als zijn sessieregel gezien is: zolang de trust-dialoog openstaat is dat niet zo, en een Enter daar beëindigt Claude. In een pane die nog niet klaar is of niet draait doet de knop niets, met een systeempiep.
 - KTD9. **Het bewerkveld is een `NSAlert` met een meerregelig tekstveld, zoals `ask` dat met één regel doet.** Het menu Bewerken krijgt Knip, Herstel en Opnieuw erbij, want zonder die items werken Cmd+X en Cmd+Z niet in het veld.
 - KTD10. **Knoppen die niet passen, schuiven horizontaal.** De knoppen staan in een horizontale scroll zonder schuifbalk; de bewerkknop staat erbuiten, rechts (R122). Een overloopmenu vraagt meetwerk dat deze balk niet nodig heeft.
+
+- KTD11. **Afsluiten stuurt `/clear` langs het pad van de balk en wacht op de nieuwe sessieregel.** Elke Claude-pane die invoer aanneemt (KTD8) krijgt `/clear` met Enter. Het lege gesprek is pas onthouden als de sessieregel van die `/clear` binnen is, dus het venster wacht daarop, per pane, en stopt het project als ze er allemaal zijn of na 3 seconden. Een pane die geen invoer aanneemt wordt overgeslagen. Tijdens het wachten blijft het venster bruikbaar; een project dat intussen al gestopt is, wordt niet nog eens gestopt.
 
 ### Opbouw
 
@@ -151,6 +159,9 @@ flowchart TB
 - Een commando waarin zelf een `=` staat en dat geen titel heeft, wordt op die `=` gesplitst (R121). HP zet er dan een titel voor.
 - Een opgeslagen lege lijst blijft leeg; de vier eerste knoppen komen niet vanzelf terug.
 - De balk heeft de lichte kleuren van de Claude-kolom.
+- Afsluiten terwijl er tekst op de prompt staat, plakt `/clear` erachter. Dat is dan geen commando: de tekst wordt als bericht verstuurd, er komt geen sessieregel, en het project stopt na 3 seconden met zijn oude gesprek.
+- Afsluiten terwijl Claude bezig is, zet `/clear` in de wachtrij van Claude Code. Komt de sessieregel niet binnen 3 seconden, dan stopt het project met zijn oude gesprek.
+- De samenvatting na het afsluiten beschrijft het werk van voor de `/clear`: een gesprek zonder echt bericht slaat `TranscriptReader` over.
 
 ### Risico's
 
@@ -160,6 +171,7 @@ flowchart TB
 | De lus van 5 seconden en de balkronde schrijven voor het gekozen project hetzelfde veld. Een ouder antwoord kan een nieuwer overschrijven. | De volgende ronde van 5 seconden zet het recht. Geen rondeteller. |
 | De tiles bar leest nu bij elke ronde uit `ProjectInfoStore` en tekent dus elke 5 seconden opnieuw. | Het tekenen is goedkoop. Blijkt het in de gebouwde app te haperen, dan schrijft de store alleen nog een veranderde stand. |
 | Een klik terwijl de actieve pane een vraag van Claude toont (`AskUserQuestion`, goedkeuring van een plan) plakt het commando in die dialoog en bevestigt met Enter de gekozen optie. De tracker kent voor 'klaar' en 'dialoog open' dezelfde toestand, wachtend. | U5 legt in de gebouwde app vast wat er dan gebeurt. Dit plan bouwt geen blokkade; HP beslist op die waarneming of er een moet komen (zie Uitgesteld). |
+| Na Afsluiten onthoudt elke Claude-pane een leeg gesprek. Vindt de samenvatting daardoor geen materiaal, dan beschrijft de strook van een afgesloten project niets meer. | U7 controleert in de gebouwde app dat de samenvatting na Afsluiten het werk van voor de `/clear` beschrijft. Zo niet, dan stopt de bouw en beslist HP. |
 | Een tweede Maestro op de echte supportmap leegt het `events`-bestand van HP's draaiende app. | Verificatie volgt `docs/solutions/workflow-issues/verify-the-app-from-an-agent-with-a-test-support-folder-2026-11-29.md`: eigen `MAESTRO_SUPPORT`, stub voor `MAESTRO_JANITOR`. |
 
 ### Bronnen
@@ -185,9 +197,10 @@ flowchart TB
 | U4 | De commandolijst en de actieve pane in `MaestroCore` | `Sources/MaestroCore/CommandBar.swift`, `Tests/MaestroCoreTests/CommandBarTests.swift` | - |
 | U5 | De balk onder de Claude-kolom en het versturen | `Sources/Maestro/CommandBarView.swift`, `Sources/Maestro/MainWindowController.swift`, `Sources/Maestro/SessionManager.swift`, `Sources/Maestro/TerminalPaneView.swift`, `Sources/Maestro/AppDelegate.swift` | U2, U4 |
 | U6 | De lijst bewerken | `Sources/Maestro/MainWindowController.swift`, `Sources/Maestro/CommandBarView.swift`, `Sources/Maestro/MainMenu.swift` | U5 |
-| U7 | Documentatie | `docs/architecture.md`, `docs/doel.md` | U3, U6 |
+| U7 | Afsluiten in het contextmenu | `Sources/Maestro/TilesBarView.swift`, `Sources/Maestro/MainWindowController.swift`, `Sources/Maestro/SessionManager.swift` | U3, U6 |
+| U8 | Documentatie | `docs/architecture.md`, `docs/doel.md` | U7 |
 
-U1, U2 en U4 delen geen bestanden en kunnen naast elkaar, elk in een eigen worktree. U5 volgt op U2 omdat beide `MainWindowController.swift` schrijven, en op U4 omdat het de typen van U4 gebruikt. U3 kan naast U5 lopen: ze delen geen bestanden.
+U1, U2 en U4 delen geen bestanden en kunnen naast elkaar, elk in een eigen worktree. U5 volgt op U2 omdat beide `MainWindowController.swift` schrijven, en op U4 omdat het de typen van U4 gebruikt. U3 kan naast U5 lopen: ze delen geen bestanden. U7 volgt op U3 en U6 omdat het hun bestanden schrijft.
 
 ### U1. De kleur van de stip in `MaestroCore`
 
@@ -314,15 +327,32 @@ U1, U2 en U4 delen geen bestanden en kunnen naast elkaar, elk in een eigen workt
   - Cmd+X, Cmd+C, Cmd+V, Cmd+A en Cmd+Z werken in het veld. In een terminal-pane doen Cmd+Z en Cmd+X niets anders dan voorheen.
   - Na het sluiten van de dialoog staat de focus weer in de pane waar hij stond.
 
-### U7. Documentatie
+### U7. Afsluiten in het contextmenu
 
-- **Goal:** `docs/architecture.md` en `docs/doel.md` beschrijven de stip en de balk.
-- **Requirements:** R110 tot en met R122.
+- **Goal:** 'Afsluiten' stuurt `/clear` naar elke Claude-pane en stopt het project daarna.
+- **Requirements:** R123, AE9, KTD8, KTD11.
 - **Dependencies:** U3, U6.
+- **Files:** `Sources/Maestro/TilesBarView.swift`, `Sources/Maestro/MainWindowController.swift`, `Sources/Maestro/SessionManager.swift`.
+- **Approach:** het contextmenu krijgt 'Afsluiten' tussen 'Stoppen' en 'Naar inactief', alleen bij een draaiend project. `SessionManager` krijgt een manier om werk te laten wachten op de volgende sessieregel van een pane, naast `whenReady`, dat alleen op de eerste wacht. Het venster stuurt `/clear` met Enter naar elke Claude-pane die invoer aanneemt, via wat U5 daarvoor bouwde, en roept `stop` aan als elke pane zijn sessieregel gaf of na 3 seconden. Voor het stoppen controleert het dat het project nog draait.
+- **Patterns to follow:** `whenReady` en `remember(conversation:of:)` in `SessionManager.swift`; `stop` in `MainWindowController.swift`.
+- **Test scenarios:** Test expectation: none -- het target `Maestro` heeft geen tests.
+- **Verification:** in de gebouwde app, met een testmap.
+  - Covers AE9. Afsluiten op een project met twee Claude-panes: het `events`-bestand krijgt per pane een nieuwe sessieregel, `projects.json` onthoudt per pane het nieuwe gesprek, en het project staat op active. Na een nieuwe start draait elke pane met `--resume` op dat lege gesprek.
+  - Afsluiten terwijl de trust-dialoog openstaat: het project stopt zonder dat er iets in de dialoog getypt is.
+  - Afsluiten op een project waarvan Claude bezig is: het project stopt na hooguit 3 seconden.
+  - De samenvatting in de strook beschrijft na Afsluiten het werk van voor de `/clear`.
+  - 'Stoppen' doet wat het deed: geen `/clear`, de volgende start hervat het gesprek.
+  - Het menu toont 'Afsluiten' alleen bij een draaiend project, tussen 'Stoppen' en 'Naar inactief'; dat controleert HP zelf.
+
+### U8. Documentatie
+
+- **Goal:** `docs/architecture.md` en `docs/doel.md` beschrijven de stip, de balk en Afsluiten.
+- **Requirements:** R110 tot en met R123.
+- **Dependencies:** U7.
 - **Files:** `docs/architecture.md`, `docs/doel.md`.
-- **Approach:** in `docs/architecture.md` de nieuwe bestanden in de twee tabellen, `commands.txt` in 'Files on disk', de balkronde en de lus bij een dichte strook onder 'Project strip', de omhullende view en de balk onder 'Panes and sessions', en onder 'When a pane takes input' wat er in de gebouwde app is waargenomen over Enter na een plakactie, met de versie van Claude Code. In `docs/doel.md` de stip bij de tiles en de balk onder de Claude-kolom, in gewone taal.
+- **Approach:** in `docs/architecture.md` de nieuwe bestanden in de twee tabellen, `commands.txt` in 'Files on disk', de balkronde en de lus bij een dichte strook onder 'Project strip', de omhullende view en de balk onder 'Panes and sessions', Afsluiten en het wachten op de sessieregel onder 'Panes and sessions', en onder 'When a pane takes input' wat er in de gebouwde app is waargenomen over Enter na een plakactie, met de versie van Claude Code. In `docs/doel.md` de stip bij de tiles, de balk onder de Claude-kolom en Afsluiten, in gewone taal.
 - **Test scenarios:** Test expectation: none -- alleen documentatie.
-- **Verification:** elk nieuw bestand en elk nieuw gedrag uit U1 tot en met U6 is terug te vinden; er staat niets in dat de code niet doet.
+- **Verification:** elk nieuw bestand en elk nieuw gedrag uit U1 tot en met U7 is terug te vinden; er staat niets in dat de code niet doet.
 
 ---
 
@@ -331,15 +361,15 @@ U1, U2 en U4 delen geen bestanden en kunnen naast elkaar, elk in een eigen workt
 | Wat | Hoe | Geldt voor |
 |---|---|---|
 | Tests van `MaestroCore` | `swift test` is groen | U1, U2, U4, en als regressie na elke unit |
-| De app bouwt | `scripts/build-app.sh` slaagt | U2, U3, U5, U6 |
-| Gedrag in het venster, door een agent | De binary direct gestart met een eigen `MAESTRO_SUPPORT` en een stub voor `MAESTRO_JANITOR`, een `projects.json` die naar scratch-repo's wijst, en controles op procesniveau, volgens `docs/solutions/workflow-issues/verify-the-app-from-an-agent-with-a-test-support-folder-2026-11-29.md` | U2, U3, U5, U6 |
-| Gedrag in het venster, door HP | `./runlocal.sh`, met de punten onder Verification van U2, U3, U5 en U6: de stip van het gekozen project bij een dichte strook, de kleuren, echte klikken en shift-klikken, focus, dividers slepen | U2, U3, U5, U6 |
+| De app bouwt | `scripts/build-app.sh` slaagt | U2, U3, U5, U6, U7 |
+| Gedrag in het venster, door een agent | De binary direct gestart met een eigen `MAESTRO_SUPPORT` en een stub voor `MAESTRO_JANITOR`, een `projects.json` die naar scratch-repo's wijst, en controles op procesniveau, volgens `docs/solutions/workflow-issues/verify-the-app-from-an-agent-with-a-test-support-folder-2026-11-29.md` | U2, U3, U5, U6, U7 |
+| Gedrag in het venster, door HP | `./runlocal.sh`, met de punten onder Verification van U2, U3, U5, U6 en U7: de stip van het gekozen project bij een dichte strook, de kleuren, echte klikken en shift-klikken, focus, dividers slepen, het contextmenu | U2, U3, U5, U6, U7 |
 
 Fixtures gebruiken verzonnen namen; de repo is publiek. Een echte Claude-sessie in een scratchmap laat een gespreksmap in `~/.claude/projects/` en een trust-vermelding in `~/.claude.json` achter; die worden na afloop opgeruimd.
 
 ## Definition of Done
 
-- Alle eisen R110 tot en met R122 zijn waar in de gebouwde app, en AE1 tot en met AE8 zijn stuk voor stuk nagelopen.
+- Alle eisen R110 tot en met R123 zijn waar in de gebouwde app, en AE1 tot en met AE9 zijn stuk voor stuk nagelopen.
 - `swift test` is groen, met de nieuwe tests van U1, U2 en U4.
 - Wat er over Enter na een plakactie is waargenomen, staat in `docs/architecture.md`.
 - Het opslaan van de pane-aandelen, splitsen, sluiten en het issue-pane werken als voorheen.
