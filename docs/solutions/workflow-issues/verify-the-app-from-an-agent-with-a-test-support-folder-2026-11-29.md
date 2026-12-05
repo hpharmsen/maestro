@@ -1,7 +1,7 @@
 ---
 title: Verify the app from an agent session with a test support folder and process-level checks
 date: 2026-11-29
-last_updated: 2026-12-01
+last_updated: 2026-12-05
 category: workflow-issues
 module: build workflow
 problem_type: workflow_issue
@@ -12,7 +12,7 @@ applies_when:
   - "HP's own Maestro is running on the same machine"
   - "The session has no screen recording or assistive access"
   - "The app calls a CLI with real side effects, such as `janitor`"
-tags: [verification, maestro-support, maestro-janitor, stub, gui, test-instance, runlocal, process-level, debug-hook]
+tags: [verification, maestro-support, maestro-janitor, stub, gui, test-instance, runlocal, process-level, debug-hook, terminal-text, claude-session, modal-dialog]
 ---
 
 # Verify the app from an agent session with a test support folder and process-level checks
@@ -49,6 +49,14 @@ The pane-splits feature had manual verification points for `SessionManager` and 
    - A direct call of the action under test (`openIssue`, `closeIssue(of:)`, `stop`), and `performClick` on a real button found in the view tree.
    - A dump of the view tree with frames, to check widths and which panes exist.
 
+   For the command bar and 'Afsluiten' the hook also had to see and drive a real Claude session:
+   - The text of a pane. SwiftTerm keeps `terminal` internal, so the hook walks `Mirror(reflecting: pane)` and its `superclassMirror` to the child named `terminal` and reads `getBufferAsData()`. That shows the prompt, a trust dialog or a question of Claude as plain text, which a `grep` can check. `cacheDisplay` does draw the terminals, so the screenshot works for them too.
+   - Keys to a pane: `pane.send(txt:)` with `\r` for Enter and `\u{1B}[B` for arrow down. That is how the trust dialog of a scratch folder is confirmed (it opens on `No, exit`, so arrow down first) and how a prompt is sent that makes Claude ask a question with choices.
+   - The private state of the app: `Mirror` on `NSApp.delegate` and on the window controller gives `sessions`, `store`, `info` and the like without making anything internal for the test. The one line that starts the hook goes in `main.swift`, a file no unit of a plan touches, so `git commit -- <paths>` never picks it up and `git checkout -- Sources/Maestro/main.swift` removes it.
+   - The `events` file is the evidence that an Enter was taken: a `/clear` that was really sent gives a new `session` line for that pane, and one that stayed on the prompt gives none. Count the lines before and after.
+
+   What the hook cannot reach: a modal dialog. `NSAlert.runModal` runs the run loop in modal mode, where the timer of the hook does not fire, so a dialog can be neither opened and inspected nor closed from the command file, and opening one hangs the hook until a human clicks. Leave dialogs to HP and say so. The state of the modifier keys is the physical keyboard (`NSEvent.modifierFlags`), so a shift-click cannot be faked either; call the path it takes and report it as that.
+
    Posted mouse events (`NSApp.postEvent`) did not reach the views while the test app stayed in the background, and bringing it to the front would take the focus from HP. Remove the hook and rebuild before the final build.
 
 What stays manual for HP: real mouse clicks, shortcuts, divider drags, tooltips and focus as it looks on screen. Say so in the report instead of counting a direct call as a click.
@@ -61,6 +69,7 @@ Without the test folder, a verification run silently breaks the waiting status o
 
 - Any change to `SessionManager`, `LaunchSpec`, hooks or the stored layout that needs proof in the running app.
 - Any change to the Janitor page, the issue pane or `JanitorClient` that needs proof in the running app: always with the stub.
+- Any behaviour that depends on how Claude Code itself reacts to input (a paste, an Enter, a dialog): with a real session in a scratch folder and the pane text read through the hook.
 - Not needed for pure `MaestroCore` logic; `swift test` covers that.
 
 Side effects to know: the test instance shares the app's user defaults (window frame autosave, `divider.<uuid>` keys), and a real Claude session in a scratch folder adds a conversation folder under `~/.claude/projects/` and a trust entry in `~/.claude.json`. Clean both up afterwards.
