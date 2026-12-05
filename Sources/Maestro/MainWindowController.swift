@@ -557,15 +557,15 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     }
 
     /// A click on a button of the command bar: puts the command on the prompt of the active Claude pane and
-    /// sends it; with Shift it only stands ready. A pane that takes no input yet gets nothing and the Mac beeps.
+    /// sends it; with Shift it only stands ready, with a space behind it so HP can type on. A pane that takes
+    /// no input yet gets nothing and the Mac beeps.
     func runCommand(_ command: String) {
         guard let id = store.selectedID else { return }
         let panes = sessions.panes(of: id, kind: .claude)
         let active = CommandBar.activePane(focused: focusedPane.flatMap(sessions.locate)?.ref,
                                            lastUsed: lastClaude[id], count: panes.count)
-        let isSent = active.map { index in
-            sessions.send(command, to: panes[index].spec.pane, submit: !NSEvent.modifierFlags.contains(.shift))
-        }
+        let isReady = NSEvent.modifierFlags.contains(.shift)
+        let isSent = active.map { sessions.send(command + (isReady ? " " : ""), to: panes[$0].spec.pane, submit: !isReady) }
         if isSent != true { NSSound.beep() }
     }
 
