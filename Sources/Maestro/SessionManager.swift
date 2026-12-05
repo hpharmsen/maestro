@@ -132,6 +132,9 @@ import SwiftTerm
         return true
     }
 
+    /// Runs the work at the next session line of a pane, the one a `/clear` gives; a pane that stops first drops it.
+    func atNextSession(of pane: PaneID, run work: @escaping (String) -> Void) { waiting[pane] = work }
+
     /// Stops every session of a project and makes it active; the layout stays in the store.
     func stop(_ id: Project.ID) {
         columns.removeValue(forKey: id)?.values.joined().forEach(hangUp)

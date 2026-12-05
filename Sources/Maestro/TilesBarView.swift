@@ -70,6 +70,7 @@ struct TilesBarView: View {
     @ViewBuilder private func contextMenu(for project: Project) -> some View {
         if store.status(of: project.id) == .running {
             Button("Stoppen") { actions.stop(project.id) }
+            Button("Afsluiten") { actions.clearAndStop(project.id) }
         }
         Button("Naar inactief") { actions.deactivate(project.id) }
         if store.status(of: project.id) != .running {

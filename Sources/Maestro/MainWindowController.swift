@@ -341,6 +341,28 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         showOrRefresh(next)
     }
 
+    /// 'Afsluiten': sends `/clear` to every Claude pane that takes input and stops the project once each gave
+    /// its new session line, or after three seconds, so the next start begins with empty conversations.
+    func clearAndStop(_ id: Project.ID) {
+        var pending = Set(sessions.panes(of: id, kind: .claude).map(\.spec.pane)
+            .filter { sessions.send("/clear", to: $0, submit: true) })
+        var isDone = false
+        let finish = { [weak self] in
+            // HP may have stopped the project himself meanwhile, or started it again after this stop.
+            guard let self, !isDone else { return }
+            isDone = true
+            if store.status(of: id) == .running { stop(id) }
+        }
+        guard !pending.isEmpty else { return finish() }
+        for pane in pending {
+            sessions.atNextSession(of: pane) { _ in
+                pending.remove(pane)
+                if pending.isEmpty { finish() }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: finish)
+    }
+
     /// Moves a project out of the bar; a running one is stopped first.
     func deactivate(_ id: Project.ID) {
         let next = successor(of: id)
