@@ -24,6 +24,8 @@ private final class RunStub: Sendable {
         var shell = Result<String, SubprocessError>.failure(.failed(exitCode: 1, output: ""))
         var heads: [String: String] = [:]
         var duringClaude: (@Sendable () async -> Void)?
+        var duringGit: (@Sendable () async -> Void)?
+        var broken: Set<String> = []
         var running = 0, mostRunning = 0
     }
 
@@ -47,6 +49,18 @@ private final class RunStub: Sendable {
         set { state.withLock { $0.duringClaude = newValue } }
     }
 
+    /// Runs while a call of `git` is under way.
+    var duringGit: (@Sendable () async -> Void)? {
+        get { state.withLock { $0.duringGit } }
+        set { state.withLock { $0.duringGit = newValue } }
+    }
+
+    /// The names of the folders in which every git command fails, as in a folder without repository.
+    var broken: Set<String> {
+        get { state.withLock { $0.broken } }
+        set { state.withLock { $0.broken = newValue } }
+    }
+
     var calls: [Call] { state.withLock { $0.calls } }
     var gitCalls: [Call] { calls.filter { $0.program == "/usr/bin/git" } }
     var shellCalls: [Call] { calls.filter { $0.program == "/bin/zsh" } }
@@ -67,7 +81,9 @@ private final class RunStub: Sendable {
         { program, arguments, directory, input, _ in
             self.state.withLock { $0.calls.append((program, arguments, directory, input)) }
             switch program {
-            case "/usr/bin/git": return try self.git(arguments, in: directory.lastPathComponent)
+            case "/usr/bin/git":
+                await self.duringGit?()
+                return try self.git(arguments, in: directory.lastPathComponent)
             case "/bin/zsh": return try self.shell.get()
             default:
                 self.state.withLock {
@@ -85,6 +101,7 @@ private final class RunStub: Sendable {
 
     /// Every folder is a repository on a branch named after it, with an origin; all other git commands fail.
     private func git(_ arguments: [String], in folder: String) throws -> String {
+        if broken.contains(folder) { throw SubprocessError.failed(exitCode: 128, output: "") }
         if arguments.contains("status") {
             return "# branch.oid \(state.withLock { $0.heads[folder] } ?? "c0-\(folder)")\n# branch.head \(folder)\n1 .M voorbeeld.txt\n"
         }
@@ -193,12 +210,12 @@ private final class RunStub: Sendable {
     #expect(fixture.info.isOpen)
 }
 
-/// Every bit of `combination` is one of the three conditions; only 7 has them all.
-@MainActor @Test(arguments: 0..<8)
-func loopRunsOnlyWithSelectionOpenStripAndAppInFront(combination: Int) {
-    let selected = combination & 1 != 0, isOpen = combination & 2 != 0, appInFront = combination & 4 != 0
-    let mayRun = ProjectInfoStore.loopMayRun(selected: selected ? UUID() : nil, isOpen: isOpen, appInFront: appInFront)
-    #expect(mayRun == (selected && isOpen && appInFront))
+/// Every bit of `combination` is one of the two conditions; only 3 has them both.
+@MainActor @Test(arguments: 0..<4)
+func loopRunsOnlyWithSelectionAndAppInFront(combination: Int) {
+    let selected = combination & 1 != 0, appInFront = combination & 2 != 0
+    let mayRun = ProjectInfoStore.loopMayRun(selected: selected ? UUID() : nil, appInFront: appInFront)
+    #expect(mayRun == (selected && appInFront))
 }
 
 // MARK: - Refresh and poll
@@ -277,6 +294,115 @@ private let openHandoff = "| Taak | Status |\n|---|---|\n| De strook bouwen | to
     }
     await round.value
     #expect(info.info(a.id) == ProjectInfo())
+}
+
+// MARK: - Git state alone and the round over the bar
+
+private let statusArguments = ["--no-optional-locks", "status", "--porcelain=v2", "--branch"]
+
+@MainActor @Test func pollGitLeavesStepAndLinksAlone() async throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a")
+    try fixture.document("docs/handoff/README.md", openHandoff, in: a)
+    await fixture.info.refresh(a.id)
+    let before = fixture.info.info(a.id), calls = fixture.stub.calls.count
+    // A full poll would find no step any more.
+    try FileManager.default.removeItem(atPath: a.path + "/docs")
+    fixture.stub.commit(in: "a")
+    await fixture.info.pollGit(a.id)
+    let after = fixture.info.info(a.id)
+    #expect(after.git?.head != before.git?.head)
+    #expect(after.step == WorkflowStep(kind: .handoff, document: "README.md"))
+    #expect(after.links == before.links && !after.links.isEmpty)
+    #expect(fixture.stub.calls.dropFirst(calls).map(\.arguments) == [statusArguments])
+}
+
+@MainActor @Test func pollGitForAnUnknownProjectDoesNothing() async throws {
+    let fixture = try Fixture()
+    let unknown = UUID()
+    await fixture.info.pollGit(unknown)
+    #expect(fixture.info.info(unknown) == ProjectInfo())
+    #expect(fixture.stub.calls.isEmpty)
+}
+
+@MainActor @Test func barRoundAsksTheGitStateOfTheBarProjectsAndNotOfTheInactiveOnes() async throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a"), b = try fixture.add("b"), c = try fixture.add("c")
+    fixture.projects.setStatus(.inactive, for: b.id)
+    await fixture.info.pollBar()
+    #expect(Set(fixture.stub.calls.map(\.directory.lastPathComponent)) == ["a", "c"])
+    #expect(fixture.info.info(a.id).git?.branch == "a")
+    #expect(fixture.info.info(c.id).git?.branch == "c")
+    #expect(fixture.info.info(b.id) == ProjectInfo())
+}
+
+@MainActor @Test func barRoundGivesAProjectThatIsNotRunningAndNotSelectedAGitState() async throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a"), b = try fixture.add("b")
+    fixture.projects.setStatus(.running, for: a.id)
+    fixture.projects.select(a.id)
+    await fixture.info.pollBar()
+    #expect(fixture.info.info(b.id).git == GitState(branch: "b", changedFiles: 1, unpushed: nil, head: "c0-b"))
+}
+
+@MainActor @Test func barRoundMakesOnlyTheStatusCallPerProject() async throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a")
+    _ = try fixture.add("b")
+    try fixture.document("docs/handoff/README.md", openHandoff, in: a)
+    await fixture.info.pollBar()
+    #expect(fixture.stub.calls.count == 2)
+    #expect(fixture.stub.calls.allSatisfy { $0.program == "/usr/bin/git" && $0.arguments == statusArguments })
+    #expect(fixture.info.info(a.id).step == nil)
+    #expect(fixture.info.info(a.id).links.isEmpty)
+}
+
+@MainActor @Test func barRoundLeavesAProjectWithoutRepositoryWithoutGitState() async throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a"), b = try fixture.add("b"), c = try fixture.add("c")
+    fixture.stub.broken = ["b"]
+    await fixture.info.pollBar()
+    #expect(fixture.info.info(b.id).git == nil)
+    #expect(fixture.info.info(a.id).git?.branch == "a")
+    #expect(fixture.info.info(c.id).git?.branch == "c")
+}
+
+@MainActor @Test func barRoundDropsTheGitStateAProjectLost() async throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a")
+    await fixture.info.pollBar()
+    fixture.stub.broken = ["a"]
+    await fixture.info.pollBar()
+    #expect(fixture.info.info(a.id).git == nil)
+}
+
+@MainActor @Test func projectRemovedDuringTheBarRoundGetsNoEntry() async throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a"), b = try fixture.add("b")
+    let projects = fixture.projects
+    fixture.stub.duringGit = { await MainActor.run { projects.remove(b.id) } }
+    await fixture.info.pollBar()
+    #expect(fixture.stub.calls.count == 2)
+    #expect(fixture.info.info(a.id).git?.branch == "a")
+    #expect(fixture.info.info(b.id) == ProjectInfo())
+}
+
+@MainActor @Test func cancelledBarRoundWritesNothing() async throws {
+    let fixture = try Fixture()
+    let a = try fixture.add("a"), b = try fixture.add("b")
+    let info = fixture.info
+    let round = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        await info.pollBar()
+    }
+    await round.value
+    #expect(info.info(a.id) == ProjectInfo())
+    #expect(info.info(b.id) == ProjectInfo())
+}
+
+@Test func gitStateOfAFolderThatDoesNotExistIsNilWithTheRealRunner() async throws {
+    let missing = try makeTempDir().appendingPathComponent("bestaat-niet")
+    #expect(await GitState.fetch(in: missing, run: Subprocess.run) == nil)
 }
 
 // MARK: - The four entry points
