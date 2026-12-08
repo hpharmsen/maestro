@@ -139,7 +139,17 @@ final class TerminalPaneView: LocalProcessTerminalView {
         onRestart = nil
         reportsDirectory = false
         startedAt = Date()
+        Self.keepSocketsFromChildren()
         startProcess(executable: spec.executable, args: spec.args, environment: spec.environment,
                      currentDirectory: spec.directory)
+    }
+
+    /// forkpty hands every open descriptor to the child, so a session would hold the phone server's port and a
+    /// restarted Maestro could not bind it; close-on-exec keeps Maestro's sockets out of every session.
+    private static func keepSocketsFromChildren() {
+        var info = stat()
+        for descriptor in 3..<getdtablesize() where fstat(descriptor, &info) == 0 && info.st_mode & S_IFMT == S_IFSOCK {
+            _ = fcntl(descriptor, F_SETFD, fcntl(descriptor, F_GETFD) | FD_CLOEXEC)
+        }
     }
 }
