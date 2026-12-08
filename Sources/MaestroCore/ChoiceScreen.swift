@@ -1,0 +1,146 @@
+import CryptoKit
+import Foundation
+
+/// Reads a choice dialog of Claude Code from the screen rows of a pane, and decides what a phone action does there.
+/// All knowledge of the screen layout (docs/architecture.md, 'Choices on screen') lives in this file.
+public enum ChoiceScreen {
+    /// What the screen of a Claude pane shows.
+    public enum Reading: Equatable, Sendable {
+        case nothing
+        /// Options the phone shows as buttons; `freeTextKey` moves the selection to the free-text field.
+        case choice(PhoneChoice, freeTextKey: String)
+        /// A dialog the phone cannot answer, such as several answers or several questions.
+        case answerOnMac
+        case trustDialog
+    }
+
+    /// What the phone asks for.
+    public enum Action: Equatable, Sendable {
+        case text, command, choose(Int)
+
+        /// Text from the phone: a leading `/` is a slash command, but only for Claude; a shell gets it as a line.
+        public init(text: String, in kind: PaneKind) {
+            self = kind == .claude && text.hasPrefix("/") ? .command : .text
+        }
+    }
+
+    /// What happens with an action.
+    public enum Decision: Equatable, Sendable {
+        /// Send the text or command as is.
+        case send
+        /// Send these keys; they pick the option.
+        case keys(String)
+        /// Send `key`, then paste the text and Enter.
+        case freeText(key: String)
+        /// The pane or its screen changed since the phone showed it (409).
+        case conflict
+        case refuse
+    }
+
+    /// Reads the rows of the live screen, top to bottom.
+    public static func read(_ screen: [String]) -> Reading {
+        let rows = screen.map { String($0.reversed().drop(while: \.isWhitespace).reversed()) }
+        let trimmed = rows.map { $0.trimmingCharacters(in: .whitespaces) }
+        if trimmed.contains(where: { $0.hasSuffix("Yes, I trust this folder") }) { return .trustDialog }
+        if trimmed.contains("Review your answers") && trimmed.contains(where: { $0.hasSuffix("Submit answers") }) { return .answerOnMac }
+        if let footer = trimmed.lastIndex(where: { $0.hasPrefix("Enter to select") }) { return askUserQuestion(Array(rows[..<footer])) }
+        if let line = rows.lastIndex(where: isSeparator) { return planApproval(Array(rows[line...])) }
+        return .nothing
+    }
+
+    /// The keys that pick option `index` at once: its digit.
+    public static func keys(forOption index: Int) -> String { String(index + 1) }
+
+    /// Stable hash of a question and its labels.
+    public static func fingerprint(question: String, labels: [String]) -> String {
+        SHA256.hash(data: Data(([question] + labels).joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Decides an action on a pane from what the phone showed and what is there now (`paneNow` nil: the slot is empty).
+    public static func decide(
+        paneThen: PaneID, paneNow: PaneID?, fingerprintThen: String?, screen: Reading,
+        hasSession: Bool, kind: PaneKind, action: Action
+    ) -> Decision {
+        guard paneThen == paneNow else { return .conflict }
+        if kind == .shell { return action == .text ? .send : .refuse }
+        guard hasSession else { return .refuse }
+        switch screen {
+        case .trustDialog, .answerOnMac:
+            return .refuse
+        case let .choice(choice, freeTextKey):
+            guard fingerprintThen == choice.fingerprint else { return .conflict }
+            switch action {
+            case .text: return .freeText(key: freeTextKey)
+            case .command: return .conflict
+            case let .choose(index): return choice.labels.indices.contains(index) ? .keys(keys(forOption: index)) : .refuse
+            }
+        case .nothing:
+            if case .choose = action { return .conflict }
+            return fingerprintThen == nil ? .send : .conflict
+        }
+    }
+
+    // MARK: - Layout
+
+    private struct Option {
+        var number: Int
+        var label: String
+        var column: Int
+        var end: Int
+        var described = false
+    }
+
+    /// The rows above the `Enter to select` footer: a header row, the question, the options.
+    private static func askUserQuestion(_ rows: [String]) -> Reading {
+        guard let header = rows.lastIndex(where: { row in ["☐", "☒", "←"].contains { row.trimmingCharacters(in: .whitespaces).hasPrefix($0) } }),
+              !rows[header].contains("Submit") else { return .answerOnMac }
+        let (question, options) = parse(rows[(header + 1)...])
+        guard !options.contains(where: { $0.label.hasPrefix("[ ]") || $0.label.hasPrefix("[✔]") }),
+              let free = options.firstIndex(where: { $0.label.hasPrefix("Type something") }) else { return .answerOnMac }
+        return choice(question, Array(options[..<free]), free: options[free])
+    }
+
+    /// The rows from the last separator: the question that asks to proceed, then the options.
+    private static func planApproval(_ rows: [String]) -> Reading {
+        let (question, options) = parse(rows[...])
+        guard question.contains("Would you like to proceed?") else { return .nothing }
+        guard let free = options.firstIndex(where: { $0.label.hasPrefix("Tell Claude what to change") }) else { return .answerOnMac }
+        return choice(question, options.enumerated().filter { $0.offset != free }.map(\.element), free: options[free])
+    }
+
+    private static func choice(_ question: String, _ buttons: [Option], free: Option) -> Reading {
+        guard !question.isEmpty, !buttons.isEmpty, (buttons + [free]).allSatisfy({ (1...9).contains($0.number) }) else { return .answerOnMac }
+        let labels = buttons.map(\.label)
+        return .choice(PhoneChoice(question: question, labels: labels, fingerprint: fingerprint(question: question, labels: labels)), freeTextKey: String(free.number))
+    }
+
+    /// Splits rows into the question above the first numbered option and the options. A row indented to the label
+    /// continues the label only when its first word could not fit on the row above (a wrap); otherwise it describes.
+    private static func parse(_ rows: ArraySlice<String>) -> (question: String, options: [Option]) {
+        let width = rows.map(\.count).max() ?? 0
+        var question: [String] = [], options: [Option] = []
+        for row in rows where !row.allSatisfy(\.isWhitespace) && !isSeparator(row) {
+            if let match = row.wholeMatch(of: #/\s*(?:❯\s*)?(\d+)\.\s+(.+)/#), let number = Int(match.1) {
+                options.append(Option(number: number, label: String(match.2), column: row.count - match.2.count, end: row.count))
+                continue
+            }
+            guard var last = options.popLast() else { question.append(row.trimmingCharacters(in: .whitespaces)); continue }
+            let indent = row.prefix(while: { $0 == " " }).count
+            guard indent >= last.column else { options.append(last); break }
+            let word = row.dropFirst(indent).prefix(while: { $0 != " " }).count
+            if !last.described && indent == last.column && last.end + 1 + word > width {
+                last.label += " " + row.dropFirst(indent)
+                last.end = row.count
+            } else {
+                last.described = true
+            }
+            options.append(last)
+        }
+        return (question.joined(separator: " "), options)
+    }
+
+    private static func isSeparator(_ row: String) -> Bool {
+        let trimmed = row.trimmingCharacters(in: .whitespaces)
+        return !trimmed.isEmpty && trimmed.allSatisfy { $0 == "─" }
+    }
+}

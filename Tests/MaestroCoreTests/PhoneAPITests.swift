@@ -1,0 +1,133 @@
+import Foundation
+import Testing
+@testable import MaestroCore
+
+/// A project with a fixed name and folder.
+private func project(_ name: String, path: String? = nil) -> Project {
+    Project(name: name, path: path ?? "/tmp/\(name)", color: "#336699")
+}
+
+/// Builds the home page from projects with a status each; every project gets one Claude pane per given id.
+private func home(
+    _ projects: [(Project, ProjectStatus)], panes: [Project.ID: [PaneID]] = [:], waiting: [PaneID] = []
+) -> PhoneHome {
+    let status = Dictionary(uniqueKeysWithValues: projects.map { ($0.0.id, $0.1) })
+    return PhoneHome(projects: projects.map(\.0), status: { status[$0] ?? .inactive }, waiting: waiting) { project in
+        let ids = panes[project.id] ?? []
+        let entries = ids.enumerated().map { index, id in
+            PhonePane(ref: PaneRef(kind: .claude, index: index), paneID: id, state: waiting.contains(id) ? .waiting : .busy)
+        }
+        return PhoneProject(project, state: ids.isEmpty ? .idle : .busy, gitDot: nil, panes: entries)
+    }
+}
+
+@Test func eachStatusGoesToItsOwnLayerAlphabeticallyAsTheBar() {
+    let delta = project("delta"), alpha = project("Alpha"), echo = project("echo"), bravo = project("bravo")
+    let charlie = project("charlie"), zulu = project("zulu"), item10 = project("item10"), item9 = project("item9")
+    let page = home([
+        (delta, .running), (alpha, .running), (echo, .active), (bravo, .active),
+        (zulu, .inactive), (charlie, .inactive), (item10, .running), (item9, .running),
+    ])
+    #expect(page.running.map(\.name) == ["Alpha", "delta", "item9", "item10"])
+    #expect(page.active.map(\.name) == ["bravo", "echo"])
+    #expect(page.inactive.map(\.name) == ["charlie", "zulu"])
+    #expect(page.waiting.isEmpty)
+}
+
+@Test func sameNamesAreOrderedByFolderAsTheBar() {
+    let second = project("site", path: "/b/site"), first = project("site", path: "/a/site")
+    #expect(home([(second, .active), (first, .active)]).active.map(\.id) == [first.id, second.id])
+}
+
+@Test func projectWithWaitingPaneIsAmongWaitingAndInRunningLayer() {
+    let alpha = project("alpha"), bravo = project("bravo"), late = PaneID(), early = PaneID(), idle = PaneID()
+    let page = home(
+        [(alpha, .running), (bravo, .running)],
+        panes: [alpha.id: [idle, late], bravo.id: [early]], waiting: [early, late])
+    #expect(page.waiting.map(\.paneID) == [early, late])
+    #expect(page.waiting.map(\.projectName) == ["bravo", "alpha"])
+    #expect(page.waiting[1].pane == PhonePaneRef(project: alpha.id, pane: PaneRef(kind: .claude, index: 1)))
+    #expect(page.running.map(\.id) == [alpha.id, bravo.id])
+}
+
+@Test func panesCarryTheirStateInLayoutOrderForTabs() {
+    let alpha = project("alpha"), first = PaneID(), second = PaneID()
+    let page = home([(alpha, .running)], panes: [alpha.id: [first, second]], waiting: [second])
+    #expect(page.running[0].panes.map(\.paneID) == [first, second])
+    #expect(page.running[0].panes.map(\.state) == [.busy, .waiting])
+}
+
+@Test func waitingPaneThatNoListedProjectHasIsLeftOut() {
+    let alpha = project("alpha")
+    #expect(home([(alpha, .running)], waiting: [PaneID()]).waiting.isEmpty)
+}
+
+@Test func emptyProjectListGivesEmptyLayers() {
+    let page = home([])
+    #expect(page.waiting.isEmpty && page.running.isEmpty && page.active.isEmpty && page.inactive.isEmpty)
+}
+
+// MARK: JSON round trips
+
+/// Encodes and decodes a value.
+private func roundTrip<T: Codable>(_ value: T) throws -> T {
+    try JSONDecoder().decode(T.self, from: JSONEncoder().encode(value))
+}
+
+private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, index: 2))
+
+@Test func paneIDEncodesAsPlainString() throws {
+    let id = PaneID("pane-1")
+    #expect(String(decoding: try JSONEncoder().encode(id), as: UTF8.self) == #""pane-1""#)
+    #expect(try roundTrip(id) == id)
+    #expect(try roundTrip(PaneRef(kind: .claude, index: 1)) == PaneRef(kind: .claude, index: 1))
+}
+
+@Test func homeResponseRoundTrips() throws {
+    let alpha = project("alpha"), pane = PaneID()
+    var page = home([(alpha, .running), (project("bravo"), .active), (project("charlie"), .inactive)],
+                    panes: [alpha.id: [pane]], waiting: [pane])
+    page.running[0].gitDot = .unpushed
+    page.issues = [PhoneIssue(id: "00042", project: alpha.id, subject: "Crash bij opslaan", explanation: "Een fout", security: true)]
+    page.commands = [CommandButton(title: "Test", command: "/test")]
+    #expect(try roundTrip(page) == page)
+}
+
+@Test func paneResponseRoundTrips() throws {
+    let chat = PhonePaneView(
+        pane: ref, paneID: PaneID(), ready: true,
+        chat: [ChatMessage(sender: .user, text: "Hallo", time: "2026-12-08T09:15:00.000Z"),
+               ChatMessage(sender: .claude, text: "Klaar", time: "2026-12-08T09:15:04.250Z")],
+        choice: PhoneChoice(question: "Doorgaan?", labels: ["Ja", "Nee"], fingerprint: "abc123"))
+    let screen = PhonePaneView(pane: ref, paneID: PaneID(), ready: false, screen: "$ ls\nREADME.md")
+    #expect(try roundTrip(chat) == chat)
+    #expect(try roundTrip(screen) == screen)
+}
+
+@Test func chatMessageJsonHasTheSenderAndTheTimeAsInTheConversationFile() throws {
+    let message = ChatMessage(sender: .user, text: "Hallo", time: "2026-12-08T09:15:00.000Z")
+    let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(message)) as? [String: String]
+    #expect(json == ["sender": "user", "text": "Hallo", "time": "2026-12-08T09:15:00.000Z"])
+}
+
+@Test func requestsRoundTrip() throws {
+    let send = PhoneSendRequest(pane: ref, paneID: PaneID(), fingerprint: nil, text: "ja", submit: true)
+    let choose = PhoneChooseRequest(pane: ref, paneID: PaneID(), fingerprint: "abc123", index: 1)
+    let start = PhoneProjectRequest(project: UUID())
+    let open = PhoneJanitorOpenRequest(issue: "00042")
+    let key = PhonePushKey(key: "BPublicKey")
+    let subscribe = PushSubscription(
+        endpoint: "https://web.push.apple.com/abc", keys: .init(p256dh: "p256", auth: "secret"))
+    #expect(try roundTrip(send) == send)
+    #expect(try roundTrip(choose) == choose)
+    #expect(try roundTrip(start) == start)
+    #expect(try roundTrip(open) == open)
+    #expect(try roundTrip(key) == key)
+    #expect(try roundTrip(subscribe) == subscribe)
+}
+
+@Test func browserPushSubscriptionJsonDecodes() throws {
+    let json = #"{"endpoint":"https://web.push.apple.com/abc","expirationTime":null,"keys":{"p256dh":"p","auth":"a"}}"#
+    let subscription = try JSONDecoder().decode(PushSubscription.self, from: Data(json.utf8))
+    #expect(subscription.keys.auth == "a")
+}

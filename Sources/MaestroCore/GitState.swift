@@ -1,7 +1,7 @@
 import Foundation
 
 /// The dot on a project tile: work that is not committed, or commits that are not pushed.
-public enum GitDot: Sendable, Equatable { case uncommitted, unpushed }
+public enum GitDot: String, Codable, Sendable, Equatable { case uncommitted, unpushed }
 
 /// Where the repository of a project stands: branch, changed files, unpushed commits and the commit of HEAD.
 public struct GitState: Sendable, Equatable {

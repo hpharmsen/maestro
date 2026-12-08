@@ -17,7 +17,7 @@ public struct PaneSlot: Codable, Hashable, Sendable {
 }
 
 /// A slot by column and position from the top.
-public struct PaneRef: Hashable, Sendable {
+public struct PaneRef: Codable, Hashable, Sendable {
     public let kind: PaneKind
     public let index: Int
 

@@ -12,7 +12,7 @@ public enum PaneKind: String, Codable, Sendable {
 }
 
 /// Attention state of a pane, or the aggregate of a project.
-public enum AttentionState: String, Sendable {
+public enum AttentionState: String, Codable, Sendable {
     case idle, busy, waiting
 }
 
@@ -24,6 +24,16 @@ public struct PaneID: Hashable, Sendable, CustomStringConvertible {
     public init(_ rawValue: String) { self.rawValue = rawValue }
 
     public var description: String { rawValue }
+}
+
+/// Encodes as a plain string.
+extension PaneID: Codable {
+    public init(from decoder: any Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 /// How a project came by its icon; a project without one has never been searched.
@@ -67,6 +77,12 @@ public struct Project: Identifiable, Codable, Hashable, Sendable {
         guard words.count < 2 else { return words.prefix(2).map { $0.prefix(1).uppercased() }.joined() }
         let word = words.first ?? ""
         return word.prefix(1).uppercased() + word.dropFirst().prefix(1)
+    }
+
+    /// Bar order: alphabetical by name, same names by folder.
+    public static func barOrder(_ lhs: Project, _ rhs: Project) -> Bool {
+        let order = lhs.name.localizedStandardCompare(rhs.name)
+        return order == .orderedSame ? lhs.path < rhs.path : order == .orderedAscending
     }
 }
 

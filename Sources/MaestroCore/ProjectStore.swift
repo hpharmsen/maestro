@@ -71,10 +71,7 @@ import os
 
     /// Running and active projects in bar order: alphabetical by name, same names by folder.
     public var barProjects: [Project] {
-        projects.filter { status(of: $0.id) != .inactive }.sorted {
-            let order = $0.name.localizedStandardCompare($1.name)
-            return order == .orderedSame ? $0.path < $1.path : order == .orderedAscending
-        }
+        projects.filter { status(of: $0.id) != .inactive }.sorted(by: Project.barOrder)
     }
 
     /// The first running project after this one in bar order, wrapping around; nil when nothing else runs.

@@ -12,6 +12,10 @@ import os
     private var info: ProjectInfoStore?
     private var janitor: JanitorState?
     private var windowController: MainWindowController?
+    private var phoneServer: Task<Void, Never>?
+    private var phoneBridge: PhoneBridge?
+    /// Keeps the Mac from sleeping by itself while the app runs, so the phone reaches it; the screen may sleep (KTD12).
+    private var awake: (any NSObjectProtocol)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // MAESTRO_SUPPORT points a test run at its own folder instead of the real projects.
@@ -36,10 +40,10 @@ import os
                                       settingsPath: settingsURL.path)
         let info = ProjectInfoStore(store: store, supportFolder: support, run: Subprocess.run)
         let janitor = JanitorState(info: info, supportFolder: support) { try await JanitorClient.find(run: Subprocess.run) }
+        let commands = CommandBarState(supportFolder: support)
         let windowController = MainWindowController(store: store, tracker: tracker, sessions: sessions,
                                                     icons: IconStore(store: store, support: support), info: info,
-                                                    janitor: janitor,
-                                                    commands: CommandBarState(supportFolder: support))
+                                                    janitor: janitor, commands: commands)
         self.sessions = sessions
         self.info = info
         self.janitor = janitor
@@ -51,6 +55,10 @@ import os
         info.summariseBar()
         // Keeps the Janitor list and the summary per issue fresh without the page being opened (R84).
         janitor.start()
+        let bridge = PhoneBridge(store: store, tracker: tracker, sessions: sessions, info: info, janitor: janitor,
+                                 commands: commands, window: windowController, support: support)
+        phoneBridge = bridge
+        startPhoneServer(bridge, support: support)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -58,6 +66,7 @@ import os
     func applicationWillTerminate(_ notification: Notification) {
         // Quitting and restarting never wait for a summary; a missed one is made at the next start (R59).
         info?.cancelAll()
+        phoneServer?.cancel()
         janitor?.stop()
         sessions?.stopAll()
     }
@@ -75,6 +84,25 @@ import os
         } catch {
             Self.log.error("Could not restart: \(error)")
         }
+    }
+
+    /// Serves the phone on 127.0.0.1, on `MAESTRO_PORT` in a test run (KTD2); a port that is taken leaves the app
+    /// running without server.
+    private func startPhoneServer(_ bridge: PhoneBridge, support: URL) {
+        let testPort = ProcessInfo.processInfo.environment["MAESTRO_PORT"].flatMap(Int.init)
+        let server = PhoneServer(port: testPort ?? PhoneServer.defaultPort, testRun: testPort != nil,
+                                 webFolder: Bundle.main.resourceURL?.appendingPathComponent("Web"), support: support,
+                                 bridge: bridge)
+        let log = Self.log
+        phoneServer = Task.detached {
+            do {
+                try await server.run()
+            } catch is CancellationError {
+            } catch {
+                log.error("The phone server stopped: \(error)")
+            }
+        }
+        awake = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Maestro op de telefoon")
     }
 
     /// First start: the WezTerm projects whose folder exists become active tiles (R22).
@@ -109,8 +137,13 @@ import os
     private func applyNewEvents() {
         for line in eventLog?.readNew() ?? [] {
             switch line {
-            // The sound plays for every pane that starts waiting, also for the visible project (R15).
-            case .state(let event): if tracker.apply(event) { NSSound(named: "Glass")?.play() }
+            // The sound plays for every pane that starts waiting, also for the visible project (R15); the phone
+            // gets a notification after it, held back by `PushThrottle` (KTD11).
+            case .state(let event):
+                if tracker.apply(event) {
+                    NSSound(named: "Glass")?.play()
+                    phoneBridge?.notifyWaiting(event.pane)
+                }
             case .session(let pane, let id): sessions?.remember(conversation: id, of: pane)
             }
         }

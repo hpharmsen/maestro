@@ -63,8 +63,17 @@ import Observation
 
     /// The pane of a project that has waited longest; nil when none waits.
     public func longestWaiting(in project: Project.ID) -> PaneID? {
-        panes.compactMap { id, pane in pane.project == project ? pane.waitingSince.map { ($0, id) } : nil }
-            .min { $0.0 < $1.0 }?.1
+        waitingPanes().first { panes[$0]?.project == project }
+    }
+
+    /// All waiting panes across projects, longest waiting first.
+    public func waitingPanes() -> [PaneID] {
+        panes.compactMap { id, pane in pane.waitingSince.map { ($0, id) } }.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
+    /// The project of a pane; nil when it is not registered.
+    public func project(ofPane pane: PaneID) -> Project.ID? {
+        panes[pane]?.project
     }
 
     /// The first waiting project after the current one in the bar.
