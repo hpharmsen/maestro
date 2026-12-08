@@ -33,8 +33,12 @@ struct CommandBarView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(Array(CommandBar.parse(state.text).enumerated()), id: \.offset) { _, button in
-                        Button(button.title) { actions.runCommand(button.command) }
-                            .help(button.command)
+                        if button.separated { Divider().frame(height: 16).padding(.horizontal, 2) }
+                        if let color = button.color {
+                            commandButton(button).buttonStyle(ColoredButtonStyle(hex: color))
+                        } else {
+                            commandButton(button)
+                        }
                     }
                 }
                 .padding(.horizontal, 6)
@@ -50,6 +54,25 @@ struct CommandBarView: View {
         .background(Color(hex: "#F6F8FA"))
         .overlay(alignment: .top) { Rectangle().fill(Color(hex: "#D0D7DE")).frame(height: 1) }
         .environment(\.colorScheme, .light)
+    }
+
+    private func commandButton(_ button: CommandButton) -> some View {
+        Button(button.title) { actions.runCommand(button.command) }.help(button.command)
+    }
+}
+
+/// A button in its own color, with black or white text by how light the color is.
+private struct ColoredButtonStyle: ButtonStyle {
+    let hex: String
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 5)
+        return configuration.label
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .foregroundStyle(CommandBar.isLight(hex) ? Color.black : Color.white)
+            .background(shape.fill(Color(hex: hex)).opacity(configuration.isPressed ? 0.7 : 1))
+            .overlay(shape.stroke(Color.black.opacity(0.15)))
     }
 }
 

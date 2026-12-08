@@ -609,7 +609,7 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         scroll.documentView = text
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
-        let hint = "Eén commando per regel. Met titel=commando krijgt een knop een eigen titel."
+        let hint = "Eén commando per regel. Met titel=commando krijgt een knop een eigen titel, met #RRGGBB aan het eind een kleur. Een lege regel geeft een scheider."
         if confirm("Knoppen van de commandobalk", hint: hint, field: scroll, focus: text) { commands.save(text.string) }
     }
 

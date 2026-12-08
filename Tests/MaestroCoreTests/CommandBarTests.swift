@@ -27,7 +27,40 @@ func parseGivesNoButton(text: String) {
 
 @Test func parseSkipsEmptyLinesAndKeepsTheOrder() {
     let text = "\n/clear\n\n   \nbouw=/hp:build\n\t\n/hp:pickup\n"
-    #expect(CommandBar.parse(text) == [button("/clear", "/clear"), button("bouw", "/hp:build"), button("/hp:pickup", "/hp:pickup")])
+    #expect(CommandBar.parse(text).map(\.command) == ["/clear", "/hp:build", "/hp:pickup"])
+}
+
+@Test func parseGivesOneSeparatorForEmptyLinesBetweenButtons() {
+    let text = "\n\n/clear\n\n \n\t\nbouw=/hp:build\ntitel=\n\n/hp:pickup\n/hp:handoff\n\n"
+    #expect(CommandBar.parse(text).map(\.separated) == [false, true, true, false])
+}
+
+@Test func parseCarriesTheSeparatorPastALineWithoutCommand() {
+    #expect(CommandBar.parse("/clear\n\ntitel=\n/hp:build").map(\.separated) == [false, true])
+}
+
+@Test(arguments: [
+    ("handoff=/hp:handoff#3355AA", "handoff", "/hp:handoff", "#3355AA"),
+    ("/clear#abcdef", "/clear", "/clear", "#abcdef"),
+    ("  bouw = /hp:build   #3355aa  ", "bouw", "/hp:build", "#3355aa"),
+])
+func parseTakesTheColorFromTheEndOfTheLine(line: String, title: String, command: String, color: String) {
+    #expect(CommandBar.parse(line) == [CommandButton(title: title, command: command, color: color)])
+}
+
+@Test(arguments: ["/fix #12345", "/fix #12345G", "/fix 3355AA", "/fix #3355AAB"])
+func parseKeepsAnEndThatIsNoColorInTheCommand(line: String) {
+    #expect(CommandBar.parse(line) == [button(line, line)])
+}
+
+@Test(arguments: ["#3355AA", "titel=#3355AA", "titel=  #3355AA"])
+func parseGivesNoButtonForOnlyAColor(line: String) {
+    #expect(CommandBar.parse(line).isEmpty)
+}
+
+@Test(arguments: [("#FFFFFF", true), ("#B8E6B8", true), ("#FFE9A0", true), ("#3355AA", false), ("#000000", false), ("#0000FF", false)])
+func isLightPicksBlackTextForLightColors(hex: String, light: Bool) {
+    #expect(CommandBar.isLight(hex) == light)
 }
 
 @Test func parseDropsWindowsLineEndings() {
