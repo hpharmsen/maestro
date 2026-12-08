@@ -264,7 +264,7 @@ function paneSkeleton(current) {
   const dock = el('div', { className: 'dock' }, parts.choice, parts.commands, parts.composer, parts.status);
   page = { key: current.key, parts, signatures: {} };
   note = '';
-  show(parts.header, parts.tabs, parts.body, parts.working, dock, parts.stop);
+  show(el('div', { className: 'pinned' }, parts.header, parts.tabs), parts.body, parts.working, dock, parts.stop);
   return page;
 }
 

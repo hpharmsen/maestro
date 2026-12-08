@@ -104,6 +104,12 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 @keyframes pulse { to { transform: scale(0.6); } }
 @keyframes turn { to { transform: rotate(360deg); } }
 
+/* Title and tabs of a pane stay on screen; the negative margin takes over main's top padding */
+.pinned {
+  position: sticky; top: 0; z-index: 5; background: var(--bg);
+  margin-top: calc(-1 * (env(safe-area-inset-top) + 8px)); padding-top: calc(env(safe-area-inset-top) + 8px);
+}
+
 /* Tabs */
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 10px; border-bottom: 1px solid var(--line); }
 .tab {
