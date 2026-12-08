@@ -16,8 +16,8 @@
 | # | Taak | Status | Hangt af van | Raakt |
 |---|------|--------|--------------|-------|
 | 01 | server-en-brug (U6) | done | - | `Package.swift`, `Package.resolved`, `Sources/Maestro/PhoneServer.swift`, `Sources/Maestro/PhoneBridge.swift`, `Sources/Maestro/AppDelegate.swift`, `Sources/MaestroCore/TranscriptReader.swift`, `Sources/MaestroCore/PhoneAPI.swift` |
-| 02 | web-app (U7) | doing | - (verificatie na 01) | `Support/Web/*` (behalve `sw.js`), `scripts/build-app.sh`, `scripts/make-icon.swift` |
-| 03 | pushmeldingen (U8) | todo | 01, 02 | `Sources/Maestro/AppDelegate.swift`, `Sources/Maestro/PhoneBridge.swift`, `Support/Web/app.js`, `Support/Web/sw.js` |
+| 02 | web-app (U7) | done | - (verificatie na 01) | `Support/Web/*` (behalve `sw.js`), `scripts/build-app.sh`, `scripts/make-icon.swift` |
+| 03 | pushmeldingen (U8) | doing | 01, 02 | `Sources/Maestro/AppDelegate.swift`, `Sources/Maestro/PhoneBridge.swift`, `Support/Web/app.js`, `Support/Web/sw.js` |
 | 04 | docs-en-afronding (U9) | todo | 03 | `docs/architecture.md`, `docs/doel.md` |
 
 Na 04: `/hp:verify`, HP's akkoord, `/hp:finish` (stappen 4 tot en met 7 van `/hp:build`).
