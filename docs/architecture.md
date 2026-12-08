@@ -465,6 +465,7 @@ AppDelegate.applyNewEvents --busy to waiting--> PushThrottle --task--> WebPush -
 4. `tailscale serve status` shows the tailnet only, no Funnel, and the iPhone is logged in to Tailscale with the same account as the Mac.
 5. The file `push-contact` in the support folder with HP's `mailto:` address.
 6. On the iPhone open `https://<mac>.<tailnet>.ts.net` in Safari, add it to the home screen, open it from there and tap 'Meldingen aan'.
+7. Add Maestro to the allowed apps of every Focus on the iPhone (Instellingen > Focus > <focus> > Apps). Otherwise a notification arrives silently under 'Tijdens de focus', without a banner; the log then still says `accepted by the push service`.
 
 ## Files on disk
 
