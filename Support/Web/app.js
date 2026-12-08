@@ -297,7 +297,8 @@ function renderPane(current, view) {
   })]);
   // The view object of the last answer is what the controls send back.
   page.view = view;
-  if (atBottom) window.scrollTo(0, document.body.scrollHeight);
+  // While typing, iOS has moved the page to show the field above the keyboard; scrolling would push it behind.
+  if (atBottom && !page.parts.composer.contains(document.activeElement)) window.scrollTo(0, document.body.scrollHeight);
 }
 
 /** Chat for Claude, screen text for a shell, or why the pane takes no input yet (R145, R158). */
