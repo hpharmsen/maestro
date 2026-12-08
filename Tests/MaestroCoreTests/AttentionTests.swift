@@ -270,3 +270,43 @@ private let bar = (0..<6).map { _ in UUID() }
     tracker.leave(project)
     #expect(tracker.longestWaiting(in: project) == nil)
 }
+
+// MARK: waiting panes across projects
+
+@MainActor @Test func waitingPanesOfTwoProjectsComeInTheOrderTheyStartedWaiting() {
+    let tracker = AttentionTracker(), first = PaneID(), second = PaneID()
+    tracker.register(second, kind: .claude, project: UUID())
+    tracker.register(first, kind: .claude, project: UUID())
+    wait(tracker, first)
+    wait(tracker, second)
+    #expect(tracker.waitingPanes() == [first, second])
+}
+
+@MainActor @Test func leaveRemovesThePanesOfThatProjectFromWaitingPanes() {
+    let (tracker, pane, project) = makeTracker(), other = PaneID()
+    tracker.register(other, kind: .claude, project: UUID())
+    wait(tracker, pane)
+    wait(tracker, other)
+    tracker.leave(project)
+    #expect(tracker.waitingPanes() == [other])
+}
+
+@MainActor @Test func paneThatTurnsBusyDisappearsFromWaitingPanes() {
+    let (tracker, pane, _) = makeTracker()
+    wait(tracker, pane)
+    tracker.apply(HookEvent(pane: pane, state: busy))
+    #expect(tracker.waitingPanes().isEmpty)
+}
+
+@MainActor @Test func unregisteredPaneDisappearsFromWaitingPanes() {
+    let (tracker, pane, _) = makeTracker()
+    wait(tracker, pane)
+    tracker.unregister(pane)
+    #expect(tracker.waitingPanes().isEmpty)
+}
+
+@MainActor @Test func projectOfPaneGivesItsProjectAndNilWhenUnknown() {
+    let (tracker, pane, project) = makeTracker()
+    #expect(tracker.project(ofPane: pane) == project)
+    #expect(tracker.project(ofPane: PaneID()) == nil)
+}
