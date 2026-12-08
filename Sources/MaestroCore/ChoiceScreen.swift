@@ -17,6 +17,11 @@ public enum ChoiceScreen {
     /// What the phone asks for.
     public enum Action: Equatable, Sendable {
         case text, command, choose(Int)
+
+        /// Text from the phone: a leading `/` is a slash command, but only for Claude; a shell gets it as a line.
+        public init(text: String, in kind: PaneKind) {
+            self = kind == .claude && text.hasPrefix("/") ? .command : .text
+        }
     }
 
     /// What happens with an action.

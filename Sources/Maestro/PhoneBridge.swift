@@ -19,9 +19,6 @@ struct PhoneOK: Codable, Sendable { var ok = true }
 
 struct PhoneError: Codable, Sendable { let error: String }
 
-/// The VAPID public key as base64, the `applicationServerKey` of the phone.
-struct PhonePushKey: Codable, Sendable { let key: String }
-
 /// What a notification carries: the project name and a deep link, never conversation text (KTD11).
 private struct PushPayload: Encodable { let title: String, url: String }
 
@@ -119,7 +116,7 @@ struct PhonePaneSnapshot: Sendable {
     func send(_ request: PhoneSendRequest) -> PhoneReply {
         if window.closing.contains(request.pane.project) { return .closing }
         // A command button sends a slash command; it never answers an open choice (KTD8).
-        let action: ChoiceScreen.Action = request.text.hasPrefix("/") ? .command : .text
+        let action = ChoiceScreen.Action(text: request.text, in: request.pane.pane.kind)
         let (now, reading, decision) = decide(request.pane, paneID: request.paneID, fingerprint: request.fingerprint,
                                               action: action)
         guard let now else { return .changed }

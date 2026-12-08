@@ -309,3 +309,9 @@ func aShellTakesTextWhateverTheScreen(screen: ChoiceScreen.Reading) {
     #expect(decide(screen: screen, kind: .shell, .command) == .refuse)
     #expect(decide(screen: screen, kind: .shell, .choose(0)) == .refuse)
 }
+
+@Test func aSlashIsACommandOnlyForClaude() {
+    #expect(ChoiceScreen.Action(text: "/clear", in: .claude) == .command)
+    #expect(ChoiceScreen.Action(text: "/usr/bin/true", in: .shell) == .text)
+    #expect(ChoiceScreen.Action(text: "ja", in: .claude) == .text)
+}
