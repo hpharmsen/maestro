@@ -102,9 +102,10 @@ function update(part, data, render) {
 
 // Talking to the Mac
 
-/** GET or POST; a network error or a 5xx throws for a GET, so the ask counts as failed. */
+/** GET or POST (JSON, or the bytes of a Blob); a network error or a 5xx throws for a GET, so the ask counts as failed. */
 async function api(path, body) {
   const options = body === undefined ? { cache: 'no-store' }
+    : body instanceof Blob ? { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body }
     : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   const response = await fetch(path, options);
   let data = null;
@@ -271,7 +272,7 @@ function paneSkeleton(current) {
   const parts = {
     header: el('div'), tabs: el('nav', { className: 'tabs' }), body: el('div'), working: el('div'),
     choice: el('div', { className: 'choice' }), commands: el('div', { className: 'commands' }),
-    composer: el('form', { className: 'composer' }), status: el('div', { className: 'status error' }),
+    composer: el('form', { className: 'composer' }), status: el('div', { className: 'status' }),
   };
   const dock = el('div', { className: 'dock' }, parts.choice, parts.commands, parts.composer, parts.status);
   page = { key: current.key, parts, signatures: {} };
@@ -303,16 +304,29 @@ function renderPane(current, view) {
     claude && view.ready && tab && tab.state === 'busy' ? [el('div', { className: 'working', text: 'Claude werkt...' })] : []);
   update('choice', [view.ready && view.choice, pending], () => view.ready && view.choice ? choiceButtons(view) : []);
   update('commands', [claude && view.ready ? home.commands : [], pending], () =>
-    claude && view.ready ? home.commands.map(command => el('button', {
-      type: 'button', text: command.title, disabled: pending,
-      onclick: () => send(current, view, command.command),
-    })) : []);
+    claude && view.ready ? home.commands.flatMap(command => commandButton(current, view, command)) : []);
   update('composer', [claude, view.ready, Boolean(view.choice), view.paneID], () => composer(current, view, claude));
   page.parts.status.textContent = note;
   // The view object of the last answer is what the controls send back.
   page.view = view;
   // While typing, iOS has moved the page to show the field above the keyboard; scrolling would push it behind.
   if (atBottom && !page.parts.composer.contains(document.activeElement)) window.scrollTo(0, document.body.scrollHeight);
+}
+
+/** A button of the command bar in its colour from commands.txt, with a separator before it when the bar has one. */
+function commandButton(current, view, command) {
+  const button = el('button', { type: 'button', text: command.title, disabled: pending, onclick: () => send(current, view, command.command) });
+  if (/^#[0-9a-f]{6}$/i.test(command.color || '')) {
+    button.style.background = command.color;
+    button.style.color = isLight(command.color) ? '#000' : '#fff';
+  }
+  return [command.separated ? el('span', { className: 'sep' }) : null, button];
+}
+
+/** Same formula as CommandBar.isLight on the Mac: black text on a light colour. */
+function isLight(hex) {
+  const value = parseInt(hex.slice(1), 16);
+  return 0.2126 * (value >> 16 & 255) + 0.7152 * (value >> 8 & 255) + 0.0722 * (value & 255) > 140;
 }
 
 /** Chat for Claude, screen text for a shell, or why the pane takes no input yet (R145, R158). */
@@ -329,8 +343,66 @@ function paneBody(claude, view) {
 function message(item) {
   const time = item.time || item.timestamp;
   const date = time ? new Date(time) : null;
-  return el('div', { className: `msg ${item.sender === 'claude' ? 'claude' : 'hp'}`, text: item.text },
+  const claude = item.sender === 'claude';
+  return el('div', { className: `msg ${claude ? 'claude' : 'hp'}` }, ...(claude ? markdown(item.text || '') : [text(item.text || '')]),
     date && !isNaN(date) ? el('span', { className: 'time', text: date.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }) }) : null);
+}
+
+// Markdown of Claude's messages: DOM nodes built with el and text nodes, never HTML (KTD13).
+
+function text(string) {
+  return document.createTextNode(string);
+}
+
+/** Blocks per line: a ``` fence, # to ### headings, - * 1. list items, a blank line between paragraphs. */
+function markdown(source) {
+  const nodes = [], lines = source.split('\n');
+  let paragraph = [], list = null;
+  const flush = () => {
+    if (paragraph.length) nodes.push(el('p', {}, ...paragraph.flatMap((line, i) => i ? [el('br'), ...inline(line)] : inline(line))));
+    paragraph = []; list = null;
+  };
+  for (let i = 0, match; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith('```')) {
+      flush();
+      const code = [];
+      while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
+      nodes.push(el('pre', { text: code.join('\n') }));
+    } else if ((match = /^(#{1,3}) (.*)/.exec(line))) {
+      flush();
+      nodes.push(el(`h${match[1].length + 2}`, {}, ...inline(match[2])));
+    } else if ((match = /^(?:[-*]|(\d+)\.) (.*)/.exec(line))) {
+      const tag = match[1] ? 'ol' : 'ul';
+      if (!list || list.localName !== tag) { flush(); list = el(tag); nodes.push(list); }
+      list.append(el('li', {}, ...inline(match[2])));
+    } else if (!line.trim()) {
+      flush();
+    } else {
+      list = null;
+      paragraph.push(line);
+    }
+  }
+  flush();
+  return nodes;
+}
+
+const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|\*([^*]+)\*|(?<!\w)_([^_]+)_(?!\w)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
+
+/** **bold**, *em* or _em_, `code` and [text](http url) in a line; the rest stays text. */
+function inline(line) {
+  const nodes = [];
+  for (let match; (match = INLINE.exec(line));) {
+    const [all, bold, code, star, under, label, url] = match;
+    if (match.index) nodes.push(text(line.slice(0, match.index)));
+    if (bold) nodes.push(el('strong', {}, ...inline(bold)));
+    else if (code) nodes.push(el('code', { text: code }));
+    else if (label) nodes.push(el('a', { href: url, target: '_blank', rel: 'noopener' }, ...inline(label)));
+    else nodes.push(el('em', {}, ...inline(star || under)));
+    line = line.slice(match.index + all.length);
+  }
+  if (line) nodes.push(text(line));
+  return nodes;
 }
 
 /** The question with a button per option; a dialog without options is answered on the Mac. */
@@ -359,7 +431,23 @@ function composer(current, view, claude) {
     event.preventDefault();
     if (field.value.trim()) send(current, page.view, field.value, field);
   };
-  return [field, button];
+  return [claude && !view.choice ? attach(current, view) : null, field, button];
+}
+
+/** The + before the field: the chosen file goes to the Mac at once and lands on the prompt of the pane. */
+function attach(current, view) {
+  const input = el('input', { type: 'file' });
+  input.addEventListener('change', () => {
+    const file = input.files[0];
+    if (!file || pending) return;
+    input.value = '';
+    const place = { project: current.project, column: current.kind, slot: current.index, paneID: view.paneID, name: file.name };
+    const query = Object.entries(place).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
+    flash('Bestand sturen...', false);
+    page.parts.status.textContent = note;
+    act(`/api/upload?${query}`, file, () => flash('Staat klaar bij Claude', false));
+  });
+  return el('label', { className: 'attach', text: '+', ariaLabel: 'Bijlage' }, input);
 }
 
 /** Sends text or a command to the pane with the fingerprint of the choice it showed; `field` is emptied when it went. */
@@ -385,13 +473,18 @@ async function act(path, body, done = () => {}) {
     done();
   } else {
     pending = false;
-    note = result.status === 409 ? 'Veranderd op de Mac, niet verstuurd' : errorText(result);
-    const shown = note;
-    setTimeout(() => { if (note === shown) note = ''; }, 6000);
+    flash(result.status === 409 ? 'Veranderd op de Mac, niet verstuurd' : errorText(result));
   }
   // The buttons were turned off by hand; the next answer draws them again.
   if (page) ['choice', 'commands', 'composer'].forEach(part => delete page.signatures[part]);
   refresh();
+}
+
+/** The line under the field for six seconds, unless another one took its place; in red when it is an error. */
+function flash(line, error = true) {
+  note = line;
+  page.parts.status.classList.toggle('error', error);
+  setTimeout(() => { if (note === line) note = ''; }, 6000);
 }
 
 /** Stops, closes or deactivates a project after a yes, and goes to the home page when it worked. */
