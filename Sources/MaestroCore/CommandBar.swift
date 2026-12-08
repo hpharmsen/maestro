@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// One button of the command bar.
-public struct CommandButton: Equatable, Sendable {
+public struct CommandButton: Codable, Equatable, Sendable {
     public let title: String
     public let command: String
 }
