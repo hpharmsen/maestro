@@ -22,6 +22,16 @@ public struct Transcript: Equatable, Sendable {
     public var isEmpty: Bool { lastMessageUUID == nil }
 }
 
+/// A message of HP or a text of Claude in the chat of a session.
+public struct ChatMessage: Equatable, Sendable {
+    public enum Sender: Sendable { case hp, claude }
+
+    public let sender: Sender
+    public let text: String
+    /// When the message was written, in ISO 8601.
+    public let timestamp: String
+}
+
 /// The names in a conversation file of Claude Code; not a public format, so they all live here.
 private enum Format {
     static let fileExtension = "jsonl"
@@ -62,7 +72,7 @@ private struct TranscriptLine {
     let timestamp: String
 
     /// Decodes a line only when the cheap filter passes; nil for everything that is not a real message or summary.
-    init?(_ data: Data) {
+    init?(_ data: Data, maxCharacters: Int = TranscriptReader.maxCharacters) {
         guard Format.wanted.contains(where: { data.range(of: $0) != nil }), data.range(of: Format.unwanted) == nil,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let uuid = json[Format.uuid] as? String, let timestamp = json[Format.timestamp] as? String else { return nil }
@@ -90,7 +100,7 @@ private struct TranscriptLine {
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, kind != .user || !Format.noisePrefixes.contains(where: trimmed.hasPrefix) else { return nil }
-        self.text = String(trimmed.prefix(TranscriptReader.maxCharacters))
+        self.text = String(trimmed.prefix(maxCharacters))
         self.uuid = uuid
         self.timestamp = timestamp
     }
@@ -100,16 +110,19 @@ private struct TranscriptLine {
 private final class ReverseLines {
     private let handle: FileHandle
     private let blockSize: UInt64
+    /// The most bytes to read; the line that crosses it is never handed out.
+    private let limit: Int
     private var offset: UInt64
     /// The start of a line whose beginning lies in a block that is not read yet.
     private var partial = Data()
     private var lines: [Data] = []
     private(set) var bytesRead = 0
 
-    init?(url: URL, blockSize: Int) {
+    init?(url: URL, blockSize: Int, limit: Int = .max) {
         guard let handle = try? FileHandle(forReadingFrom: url), let end = try? handle.seekToEnd() else { return nil }
         self.handle = handle
         self.blockSize = UInt64(max(blockSize, 1))
+        self.limit = limit
         offset = end
     }
 
@@ -122,7 +135,8 @@ private final class ReverseLines {
                 defer { partial = Data() }
                 return partial.isEmpty ? nil : partial
             }
-            let count = min(blockSize, offset)
+            guard bytesRead < limit else { return nil }
+            let count = min(blockSize, offset, UInt64(limit - bytesRead))
             guard (try? handle.seek(toOffset: offset - count)) != nil,
                   let block = try? handle.read(upToCount: Int(count)), block.count == Int(count) else { return nil }
             offset -= count
@@ -140,6 +154,9 @@ public struct TranscriptReader: Sendable {
     static let maxTurns = 8
     static let maxCharacters = 2000
     private static let maxCandidates = 3
+    static let maxChatMessages = 20
+    static let maxChatCharacters = 4000
+    static let maxChatBytes = 4 * 1024 * 1024
 
     private let root: URL
     private let blockSize: Int
@@ -179,6 +196,28 @@ public struct TranscriptReader: Sendable {
         return sessions.filter { UUID(uuidString: $0) != nil && seen.insert($0).inserted }
             .map { transcript(of: folder.appendingPathComponent("\($0).\(Format.fileExtension)"), bytesRead: 0) }
             .filter { !$0.isEmpty }
+    }
+
+    /// The last messages of a session's conversation `<id>.jsonl`, the oldest first, with every text of Claude;
+    /// empty for an id that is no UUID, a missing file and a file without a real message.
+    public func chat(projectPath: String, session: String) -> [ChatMessage] {
+        file(projectPath: projectPath, session: session).map(chat(of:)) ?? []
+    }
+
+    /// The conversation file of a session; nil for an id that is no UUID.
+    func file(projectPath: String, session: String) -> URL? {
+        UUID(uuidString: session) == nil ? nil : folder(for: projectPath).appendingPathComponent("\(session).\(Format.fileExtension)")
+    }
+
+    /// The last messages of one file, reading at most `maxChatBytes` backwards.
+    func chat(of file: URL) -> [ChatMessage] {
+        guard let lines = ReverseLines(url: file, blockSize: blockSize, limit: Self.maxChatBytes) else { return [] }
+        var messages: [ChatMessage] = []
+        while messages.count < Self.maxChatMessages, let data = lines.next() {
+            guard let line = TranscriptLine(data, maxCharacters: Self.maxChatCharacters), line.kind != .awaySummary else { continue }
+            messages.append(ChatMessage(sender: line.kind == .user ? .hp : .claude, text: line.text, timestamp: line.timestamp))
+        }
+        return messages.reversed()
     }
 
     /// The conversation folder of a project; Claude Code names it after the real path, so symlinks are resolved when it exists.
@@ -246,5 +285,35 @@ public struct TranscriptReader: Sendable {
         }
         scan.bytesRead = lines.bytesRead
         return scan
+    }
+}
+
+/// Remembers the chat of each conversation file with its size and modification time, so an unchanged file is not read again.
+public actor ChatCache {
+    private struct Entry {
+        let size: Int
+        let modified: Date
+        let messages: [ChatMessage]
+    }
+
+    private let reader: TranscriptReader
+    private var entries: [URL: Entry] = [:]
+
+    public init(reader: TranscriptReader = TranscriptReader()) {
+        self.reader = reader
+    }
+
+    /// The chat of a session as `TranscriptReader.chat` gives it, read again only when its file changed.
+    public func chat(projectPath: String, session: String) -> [ChatMessage] {
+        guard let file = reader.file(projectPath: projectPath, session: session) else { return [] }
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+              let size = attributes[.size] as? Int, let modified = attributes[.modificationDate] as? Date else {
+            entries[file] = nil
+            return []
+        }
+        if let entry = entries[file], entry.size == size, entry.modified == modified { return entry.messages }
+        let messages = reader.chat(of: file)
+        entries[file] = Entry(size: size, modified: modified, messages: messages)
+        return messages
     }
 }
