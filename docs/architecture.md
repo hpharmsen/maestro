@@ -142,6 +142,157 @@ The session line of a pane is the sign that Claude takes input there. `SessionMa
 - A `/clear` sent while Claude ran a tool took effect at once: the new session line came within a second.
 - While Claude shows a question with choices (`AskUserQuestion`), a paste lands in the option 'Type something' and an Enter after it answers the question with the pasted text. No preselected option is confirmed. The tracker cannot tell this state from a prompt that waits.
 
+### Choices on screen, as observed with Claude Code 2.1.319
+
+Recorded in the built app with a test support folder, a scratch folder and a temporary debug hook that read the pane with `terminalContentSnapshot(region: .history(maximumScrollbackRows: -1))` and sent keys with `send(txt:)`. The Claude pane was 122 columns by 42 rows. Each pick is confirmed by the events file: a pick of an `AskUserQuestion` or a plan approval gives a `busy` line (`PostToolUse`), the trust dialog gives the `session` line. Below, the screen text is copied as it stood, with blank rows left out, trailing spaces trimmed and the folder name made up.
+
+Claude Code draws its whole interface on the alternate screen (`isAlternateBuffer` true), with mouse reporting on (`mouseMode` `anyEvent`), bracketed paste on, kitty keyboard flags 5 and application cursor mode off, so arrow keys are `ESC [ A` and `ESC [ B`. The trust dialog comes before that, on the normal screen, also with application cursor mode off.
+
+**Trust dialog.** The options carry no numbers and a digit does nothing: `2` left `No, exit` selected. Arrow down and then Enter picked `Yes, I trust this folder`; the screen first showed `No conversation found to continue` from `--continue`, and the session line of the fallback start followed within 8 seconds.
+
+```
+ Accessing workspace:
+
+ /private/tmp/demo-garden
+
+ Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source
+ project, or work from your team). If not, take a moment to review what's in this folder first.
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ Security guide
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ Enter to confirm · Esc to cancel
+```
+
+**AskUserQuestion with three options.** It opens on option 1. Claude adds `Type something.` and, below a line, `Chat about this`. The question sits below the prompt that asked for it, so its rows move with the length of the conversation above it; in this run they were rows 9 to 23 of 42.
+
+```
+ ☐ Hekkleur
+
+Welke kleur moet het tuinhek krijgen?
+
+❯ 1. Red
+     Het tuinhek wordt rood.
+  2. Green
+     Het tuinhek wordt groen.
+  3. Blue
+     Het tuinhek wordt blauw.
+  4. Type something.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
+```
+
+- A digit picks at once, without Enter: `2` answered `Green`, followed by a `busy` line and `· Welke kleur moet het tuinhek krijgen? → Green` on screen.
+- Arrows plus Enter work too: two times arrow down moved `❯` to `3. Daisy` in a second question, without any event; the Enter gave the `busy` line and `→ Daisy`.
+- The `tool_use` of the `AskUserQuestion`, with the question, header, `multiSelect` and every option label and description, was in the `.jsonl` while the question was still open.
+
+**The free-text field.** The digit of `Type something.` (here `4`) moves `❯` there without answering, and the footer gains `ctrl+g to edit in Vim`. A paste then replaces the label: the row read `❯ 4. A small apple tree`. Enter answered with that text: `busy`, then `→ A small apple tree`. A paste plus Enter 100 ms later with option 1 selected did the same without the digit: `→ Something with a backrest`, and `Wooden` was not picked. So for an `AskUserQuestion` both routes reach the free-text field; the digit first is the one that does not depend on where the paste lands.
+
+**Multi-select, several questions and 'Other'.** Two questions in one call show tabs on top and a `Submit` tab:
+
+```
+←  ☐ Groenten  ☐ Pad  ✔ Submit  →
+
+Welke groenten moeten er gezaaid worden?
+
+❯ 1. [ ] Carrot
+         Wortels zaaien.
+  2. [ ] Leek
+         Prei zaaien.
+  3. [ ] Kale
+         Boerenkool zaaien.
+  4. [ ] Type something
+     Next
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+```
+
+- In a multi-select question a digit toggles a box and does not move `❯`: `1` and `3` gave `[✔] Carrot` and `[✔] Kale`, and the tab became `☒ Groenten`. Nothing was sent to Claude, no event.
+- Tab went to the next question. An option that Claude labels `Other` is an ordinary option (`3. Other` with its own description); `4. Type something.` still follows it.
+- A digit on the last single-select question picked it and opened the review, still without an event:
+
+```
+←  ☒ Groenten  ☒ Pad  ✔ Submit  →
+
+Review your answers
+
+ ● Welke groenten moeten er gezaaid worden?
+   → Carrot, Kale
+ ● Van welk materiaal moet het tuinpad worden?
+   → Brick
+
+Ready to submit your answers?
+
+❯ 1. Submit answers
+  2. Cancel
+```
+
+- `1` there submitted both answers in one go: one `busy` line.
+
+**Plan approval.** Plan mode was reached with Shift+Tab (`ESC [ Z`), which cycles through bypass, auto, manual, accept edits and plan mode on the bottom row. The approval fills the screen; the plan sits in a box of its own between the two dotted lines, and a long plan scrolls inside that box (a `↓` at the right edge of its last row) while the question stays on screen. A plan of 60 bullets did not push the question off the 42 rows. The `ExitPlanMode` call was not in the `.jsonl` while the approval was open; the plan text is in `~/.claude/plans/<name>.md`, named on the bottom row.
+
+```
+   Ready to code?
+
+   Here is Claude's plan:
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   Plan: NOTES.md toevoegen
+   ...
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   Claude has written up a plan and is ready to execute. Would you like to proceed?
+
+   ❯ 1. Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session
+     2. Yes, manually approve edits
+     3. Tell Claude what to change
+        shift+tab to approve with this feedback
+
+   ctrl+g to edit in Vim · ~/.claude/plans/demo-plan.md
+```
+
+- **A paste plus Enter approves the plan.** With option 1 selected the paste `Use two lines instead` showed nowhere on screen, and the Enter picked option 1: three `busy` lines, `NOTES.md` was written, and the session switched to bypass permissions. Text from the phone must never reach an open approval this way.
+- A digit picks at once: `2` approved (`busy`, the file was written, the bottom row then read `⏸ manual mode on`).
+- The route to the free-text field is `3`: `❯` moves to `3. Tell Claude what to change` without an event. A paste then replaces that label (`❯ 3. Only list 5 plants`), and Enter sends it as feedback: one `busy` line, then Claude wrote a new plan and a new approval opened with `waiting`.
+
+**When the pane is scrolled back.** `.history(maximumScrollbackRows: -1)` returns exactly the live screen: in the shell pane, scrolled up 30 rows on the Mac side, `.viewport` captured rows 133 to 175 and `.history(-1)` rows 163 to 205, which start at `liveTopRow`; `.history(5)` added 5 rows of scrollback before it. The snapshot also carries `inputState`, with `applicationCursor`, `isAlternateBuffer`, `bracketedPasteMode` and `mouseMode`. For Claude this distinction is moot: the alternate screen has no scrollback, and because Claude asks for mouse reports the scroll wheel goes to Claude, which scrolls its own conversation and redraws the live screen. In that state:
+
+- After enough wheel steps the open question was no longer on the live screen at all; the bottom rows read `❯ Use AskUserQuestion: ask which pot size, optio Jump to bottom (click) ↓ ingle select). Nothing else.` After a single step the options were still there but the footer row read `Jump to bottom (click) ↓` instead of `Enter to select`.
+- PageUp (`ESC [ 5 ~`) at the prompt scrolls the conversation the same way.
+- The first key while scrolled back is spent on jumping to the bottom: `2` brought the question back with `❯ 1. Small` still selected and no event. A second `2` answered `Medium` (`busy`, and `"answers":{"Welke potmaat moet het worden?":"Medium"}` in the `.jsonl`).
+
+So a choice read from the screen can be missing, or have no footer, while HP has scrolled Claude on the Mac; the reader sees no choice then, and a key sent then does not pick.
+
+Not observed: paste plus Enter in a multi-select or multi-question dialog, a permission prompt for a single tool (the panes run with `--dangerously-skip-permissions`), and a pane small enough that the approval question leaves the screen.
+
+### Phone access, as observed with Tailscale 1.106.3
+
+`tailscale serve` was set up by HP (`https://<mac>.<tailnet>.ts.net` to `http://127.0.0.1:7766`, tailnet only). A header echo server on that port, asked from the Mac itself with `curl` (MagicDNS did not resolve on the Mac, so `curl --resolve` pointed the name at the Mac's Tailscale IP), received:
+
+```
+Host: my-mac.example-tailnet.ts.net
+Tailscale-Headers-Info: https://tailscale.com/s/serve-headers
+Tailscale-User-Login: alex@example.com
+Tailscale-User-Name: Alex Example
+Tailscale-User-Profile-Pic: https://example.com/alex.png
+X-Forwarded-For: 100.64.0.1
+X-Forwarded-Host: my-mac.example-tailnet.ts.net
+X-Forwarded-Proto: https
+```
+
+- A `Tailscale-User-Login` or `Tailscale-User-Name` sent by the client is replaced by the real value. Other headers pass unchanged, also a made-up `Tailscale-Foo` and `Origin`. `X-Forwarded-For` is replaced.
+- **The `Host` the client sends passes unchanged**, and `X-Forwarded-Host` copies it: a request to the `.ts.net` name with `Host: evil.example` arrived as `Host: evil.example`. A browser always sends the name it connects to, so the `.ts.net` check still keeps a page in a browser on the Mac out, but on its own it is no proof that a request came through `tailscale serve`; the login check is.
+- A direct request to `127.0.0.1:7766` carries no `Tailscale-*` headers.
+- `tailscale status --json` as the normal user gives `Self.UserID` as a number, and `User` keyed by that id as a string, with `LoginName` equal to the `Tailscale-User-Login` header. `Self.DNSName` is the `.ts.net` name with a trailing dot.
+
 ### Three ways a Claude starts
 
 `LaunchSpec.claudeCommand(for:)` picks the command per slot:
