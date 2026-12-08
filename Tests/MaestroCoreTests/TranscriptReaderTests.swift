@@ -538,3 +538,144 @@ func sessionThatIsNoUUIDIsSkipped(session: String) throws {
     let (reader, _) = try makeProject()
     #expect(reader.read(projectPath: projectPath, sessions: []).isEmpty)
 }
+
+// MARK: - Chat of a session
+
+/// Writes a conversation as the file of session A and reads its chat.
+private func chat(_ conversation: Conversation) throws -> [ChatMessage] {
+    let (reader, folder) = try makeProject()
+    try write(conversation.text, to: folder, name: "\(sessionA).jsonl")
+    return reader.chat(projectPath: projectPath, session: sessionA)
+}
+
+private func hp(_ text: String) -> (ChatMessage.Sender, String) { (.hp, text) }
+private func claude(_ text: String) -> (ChatMessage.Sender, String) { (.claude, text) }
+
+/// The senders and texts of a chat, to compare without the times.
+private func lines(_ messages: [ChatMessage]) -> [String] { messages.map { "\($0.sender): \($0.text)" } }
+private func lines(_ pairs: (ChatMessage.Sender, String)...) -> [String] { pairs.map { "\($0.0): \($0.1)" } }
+
+@Test func chatHoldsTheInterimTextsOfClaudeInOrder() throws {
+    var conversation = Conversation()
+    conversation.user("maak de knop blauw")
+    conversation.claude(blocks: [textBlock("Ik kijk eerst."), toolUseBlock])
+    conversation.user(content: toolResultContent)
+    conversation.claude(blocks: [thinkingBlock, textBlock("Nu de kleur."), toolUseBlock])
+    conversation.user(content: toolResultContent)
+    conversation.claude("De knop is blauw.")
+    let messages = try chat(conversation)
+    #expect(lines(messages) == lines(hp("maak de knop blauw"), claude("Ik kijk eerst."), claude("Nu de kleur."), claude("De knop is blauw.")))
+    #expect(messages.first?.timestamp == "2026-01-01T00:01:00.000Z")
+}
+
+@Test func chatHoldsEveryTextBlockOfAnAssistantLine() throws {
+    var conversation = Conversation()
+    conversation.user("maak de knop blauw")
+    conversation.claude(blocks: [textBlock("Eerst dit."), toolUseBlock, textBlock("Dan dat.")])
+    #expect(lines(try chat(conversation)) == lines(hp("maak de knop blauw"), claude("Eerst dit.\nDan dat.")))
+}
+
+@Test func thirtyMessagesGiveTheLastTwenty() throws {
+    var conversation = Conversation()
+    for index in 1...15 {
+        conversation.user("vraag \(index)")
+        conversation.claude("antwoord \(index)")
+    }
+    let expected = (6...15).flatMap { ["hp: vraag \($0)", "claude: antwoord \($0)"] }
+    #expect(lines(try chat(conversation)) == expected)
+}
+
+@Test func longChatMessageIsCutAtFourThousandCharacters() throws {
+    var conversation = Conversation()
+    conversation.user(String(repeating: "é", count: 10_000))
+    conversation.claude(String(repeating: "b", count: 10_000))
+    #expect(try chat(conversation).map(\.text) == [String(repeating: "é", count: 4000), String(repeating: "b", count: 4000)])
+}
+
+@Test func linesThatAreNoRealMessageStayOutOfTheChat() throws {
+    var conversation = Conversation()
+    conversation.user("maak de knop blauw")
+    conversation.user("Voorbeeld van een verborgen bericht", extra: "\"isMeta\":true,")
+    conversation.user(content: toolResultContent)
+    conversation.user("<command-name>/clear</command-name>")
+    conversation.claude(blocks: [textBlock("Voorbeeld zonder antwoord")], model: "<synthetic>")
+    conversation.system(subtype: "away_summary", content: "Tussenstand.")
+    conversation.claude("De knop is blauw.")
+    #expect(lines(try chat(conversation)) == lines(hp("maak de knop blauw"), claude("De knop is blauw.")))
+}
+
+@Test func chatWithoutRealMessageIsEmpty() throws {
+    var conversation = Conversation()
+    conversation.clearEnvelope()
+    #expect(try chat(conversation).isEmpty)
+}
+
+@Test func chatOfSessionWithoutFileIsEmpty() throws {
+    let (reader, _) = try makeProject()
+    #expect(reader.chat(projectPath: projectPath, session: sessionA).isEmpty)
+}
+
+@Test(arguments: ["../\(sessionA)", "geen-uuid", ""])
+func chatOfSessionThatIsNoUUIDIsEmpty(session: String) throws {
+    let (reader, folder) = try makeProject()
+    var conversation = Conversation()
+    conversation.user("vraag")
+    try write(conversation.text, to: folder, name: "geen-uuid.jsonl")
+    #expect(reader.chat(projectPath: projectPath, session: session).isEmpty)
+}
+
+@Test func brokenLineIsSkippedInTheChat() throws {
+    var conversation = Conversation()
+    conversation.user("maak de knop blauw")
+    conversation.lines += ["dit is geen JSON", "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"afgebroken"]
+    conversation.claude("De knop is blauw.")
+    #expect(lines(try chat(conversation)) == lines(hp("maak de knop blauw"), claude("De knop is blauw.")))
+}
+
+@Test func chatReadsAtMostFourMegabytes() throws {
+    let (reader, folder) = try makeProject()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("\(sessionA).jsonl")
+    var early = Conversation(hour: 1)
+    early.user("vraag van lang geleden")
+    try write(early.text, to: folder, name: file.lastPathComponent)
+    let filler = hugeToolResultLine(bytes: 1024 * 1024) + "\n"
+    for _ in 1...6 { try append(filler, to: file) }
+    var late = Conversation(hour: 2)
+    late.user("maak de knop blauw")
+    late.claude("De knop is blauw.")
+    try append(late.text, to: file)
+    #expect(lines(reader.chat(projectPath: projectPath, session: sessionA)) == lines(hp("maak de knop blauw"), claude("De knop is blauw.")))
+}
+
+@Test func chatCacheDoesNotReadAnUnchangedFileAgain() async throws {
+    let (reader, folder) = try makeProject()
+    var conversation = Conversation()
+    conversation.user("maak de knop blauw")
+    try write(conversation.text, to: folder, name: "\(sessionA).jsonl")
+    let file = folder.appendingPathComponent("\(sessionA).jsonl").path
+    let cache = ChatCache(reader: reader)
+    let first = await cache.chat(projectPath: projectPath, session: sessionA)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file) }
+    #expect(reader.chat(projectPath: projectPath, session: sessionA).isEmpty)
+    #expect(lines(await cache.chat(projectPath: projectPath, session: sessionA)) == lines(first))
+    #expect(lines(first) == lines(hp("maak de knop blauw")))
+}
+
+@Test func chatCacheReadsAChangedFileAgain() async throws {
+    let (reader, folder) = try makeProject()
+    var conversation = Conversation()
+    conversation.user("maak de knop blauw")
+    try write(conversation.text, to: folder, name: "\(sessionA).jsonl")
+    let cache = ChatCache(reader: reader)
+    _ = await cache.chat(projectPath: projectPath, session: sessionA)
+    conversation.claude("De knop is blauw.")
+    try write(conversation.text, to: folder, name: "\(sessionA).jsonl")
+    #expect(lines(await cache.chat(projectPath: projectPath, session: sessionA)) == lines(hp("maak de knop blauw"), claude("De knop is blauw.")))
+}
+
+@Test func chatCacheOfSessionWithoutFileIsEmpty() async throws {
+    let (reader, _) = try makeProject()
+    #expect(await ChatCache(reader: reader).chat(projectPath: projectPath, session: sessionA).isEmpty)
+}
