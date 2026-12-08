@@ -307,7 +307,7 @@ func userLineThatIsNotFromHPDoesNotCount(content: String, extra: String) throws 
     let command = "<command-message>hp:plan</command-message>\n<command-name>/hp:plan</command-name>\n<command-args>maak de knop blauw</command-args>"
     var conversation = Conversation()
     conversation.user(command)
-    #expect(try read(conversation).turns == [turn(command, nil)])
+    #expect(try read(conversation).turns == [turn("/hp:plan maak de knop blauw", nil)])
 }
 
 @Test func syntheticAndApiErrorAnswersDoNotCount() throws {
@@ -602,6 +602,20 @@ private func lines(_ pairs: (ChatMessage.Sender, String)...) -> [String] { pairs
     conversation.system(subtype: "away_summary", content: "Tussenstand.")
     conversation.claude("De knop is blauw.")
     #expect(lines(try chat(conversation)) == lines(hp("maak de knop blauw"), claude("De knop is blauw.")))
+}
+
+@Test func slashCommandWithArgumentsShowsAsNameAndArguments() throws {
+    var conversation = Conversation()
+    conversation.user("<command-message>hp:build</command-message>\n<command-name>/hp:build</command-name>\n<command-args>[Image #1]\nZie image. Dit komt op de iPhone in beeld.</command-args>")
+    conversation.claude("Ik kijk.")
+    #expect(lines(try chat(conversation)) == lines(hp("/hp:build [Image #1]\nZie image. Dit komt op de iPhone in beeld."), claude("Ik kijk.")))
+}
+
+@Test func slashCommandWithoutArgumentsShowsAsName() throws {
+    var conversation = Conversation()
+    conversation.user("<command-message>publish</command-message>\n<command-name>/publish</command-name>")
+    conversation.claude("Gepubliceerd.")
+    #expect(lines(try chat(conversation)) == lines(hp("/publish"), claude("Gepubliceerd.")))
 }
 
 @Test func chatWithoutRealMessageIsEmpty() throws {
