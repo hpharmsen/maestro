@@ -126,6 +126,13 @@ private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, inde
     #expect(try roundTrip(subscribe) == subscribe)
 }
 
+@Test func renameRequestDecodesTheBodyThePhoneSends() throws {
+    let id = UUID()
+    let json = #"{"project":"\#(id.uuidString)","name":"Nieuwe naam"}"#
+    let request = try JSONDecoder().decode(PhoneRenameRequest.self, from: Data(json.utf8))
+    #expect(request == PhoneRenameRequest(project: id, name: "Nieuwe naam"))
+}
+
 @Test func browserPushSubscriptionJsonDecodes() throws {
     let json = #"{"endpoint":"https://web.push.apple.com/abc","expirationTime":null,"keys":{"p256dh":"p","auth":"a"}}"#
     let subscription = try JSONDecoder().decode(PushSubscription.self, from: Data(json.utf8))
