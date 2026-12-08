@@ -166,11 +166,22 @@ public struct PhoneChooseRequest: Codable, Hashable, Sendable {
     }
 }
 
-/// Body of 'POST /api/start' and 'POST /api/stop'.
+/// Body of 'POST /api/start', '/api/stop', '/api/close' and '/api/deactivate'.
 public struct PhoneProjectRequest: Codable, Hashable, Sendable {
     public var project: Project.ID
 
     public init(project: Project.ID) { self.project = project }
+}
+
+/// Body of 'POST /api/rename'.
+public struct PhoneRenameRequest: Codable, Hashable, Sendable {
+    public var project: Project.ID
+    public var name: String
+
+    public init(project: Project.ID, name: String) {
+        self.project = project
+        self.name = name
+    }
 }
 
 /// Body of 'POST /api/janitor/open'.

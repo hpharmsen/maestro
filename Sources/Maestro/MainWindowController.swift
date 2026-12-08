@@ -420,6 +420,13 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         refresh()
     }
 
+    /// Renames without a dialog, for the phone; false for a name that is empty after trimming.
+    func rename(_ id: Project.ID, to name: String) -> Bool {
+        let renamed = store.rename(id, to: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        refresh()
+        return renamed
+    }
+
     /// Sets the website whose favicon is the icon; an accepted one starts a search round.
     func editWebsite(_ id: Project.ID) {
         guard let project = store.project(id) else { return }

@@ -74,7 +74,7 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 | `QuickOpenPanel.swift` | The Cmd+P finder as a sheet |
 | `MainMenu.swift` | All shortcuts as menu items |
 | `PhoneServer.swift` | The HTTP server of the phone on 127.0.0.1 (FlyingFox): the gatekeeper, the routes, the web files and icons from a fixed list, the chat read off the main actor, and the JSON of every answer |
-| `PhoneBridge.swift` | Answers the phone from the state of the app and does its actions on the main actor: home page, pane, send, choose, start, stop, open an issue, the push key and subscription, and the notification when a Claude starts waiting |
+| `PhoneBridge.swift` | Answers the phone from the state of the app and does its actions on the main actor: home page, pane, send, choose, start, stop, close, deactivate, rename, open an issue, the push key and subscription, and the notification when a Claude starts waiting |
 
 ## From hook to tile
 
@@ -433,6 +433,8 @@ AppDelegate.applyNewEvents --busy to waiting--> PushThrottle --task--> WebPush -
   | `POST /api/send` | Text to a pane: `pane`, `paneID`, the `fingerprint` of the choice the phone showed (null without one), `text`, `submit` |
   | `POST /api/choose` | An option of the choice on screen: `pane`, `paneID`, `fingerprint`, `index` |
   | `POST /api/start`, `POST /api/stop` | Starts or stops a project: `project`. Stop is a plain stop, not 'Afsluiten' with `/clear` |
+  | `POST /api/close`, `POST /api/deactivate` | 'Afsluiten' (`/clear` to every Claude pane, then stop) or 'Naar inactief', like the tile menu: `project` |
+  | `POST /api/rename` | Renames a project: `project`, `name`; 422 for a name that is empty after trimming |
   | `POST /api/janitor/open` | Opens an issue like a click on the Janitor page: `issue`; answers with the place of the Claude pane that got the command |
   | `GET /api/push/key` | The public VAPID key, base64; 503 when the key pair could not be loaded |
   | `POST /api/push/subscribe` | The `PushSubscription.toJSON()` of the phone; 422 for an endpoint that is not https on a known push service, or bad keys |

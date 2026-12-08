@@ -70,10 +70,23 @@ function marks(project) {
     project.gitDot ? el('span', { className: `dot git ${project.gitDot}` }) : null);
 }
 
-function heading(title, back) {
+function heading(title, back, menu = null) {
   return el('div', { className: 'top' }, back ? el('a', { className: 'back', href: back, text: '‹' }) : null,
-    el('h1', { text: title }));
+    el('h1', { text: title }), menu);
 }
+
+/** A hamburger button with a list of [label, action] under it; a tap anywhere else closes it. */
+function hamburger(items) {
+  const list = el('div', { className: 'menu', hidden: true }, ...items.map(([label, action]) =>
+    el('button', { type: 'button', text: label, onclick: () => { list.hidden = true; action(); } })));
+  return el('div', { className: 'menu-wrap' },
+    el('button', { className: 'menu-button', type: 'button', text: '☰', ariaLabel: 'Menu',
+      onclick: () => { list.hidden = !list.hidden; } }), list);
+}
+
+document.addEventListener('click', event => {
+  if (!event.target.closest('.menu-wrap')) app.querySelectorAll('.menu').forEach(list => { list.hidden = true; });
+});
 
 function show(...children) {
   app.replaceChildren(...present(children));
@@ -259,12 +272,11 @@ function paneSkeleton(current) {
     header: el('div'), tabs: el('nav', { className: 'tabs' }), body: el('div'), working: el('div'),
     choice: el('div', { className: 'choice' }), commands: el('div', { className: 'commands' }),
     composer: el('form', { className: 'composer' }), status: el('div', { className: 'status error' }),
-    stop: el('div'),
   };
   const dock = el('div', { className: 'dock' }, parts.choice, parts.commands, parts.composer, parts.status);
   page = { key: current.key, parts, signatures: {} };
   note = '';
-  show(el('div', { className: 'pinned' }, parts.header, parts.tabs), parts.body, parts.working, dock, parts.stop);
+  show(el('div', { className: 'pinned' }, parts.header, parts.tabs), parts.body, parts.working, dock);
   return page;
 }
 
@@ -276,7 +288,12 @@ function renderPane(current, view) {
   paneSkeleton(current);
   const claude = current.kind === 'claude';
 
-  update('header', [project.name], () => [heading(project.name, '#/')]);
+  update('header', [project.name], () => [heading(project.name, '#/', hamburger([
+    ['Stoppen', () => projectAction(project, '/api/stop', `${project.name} stoppen?`)],
+    ['Afsluiten', () => projectAction(project, '/api/close', `${project.name} afsluiten? De Claude-gesprekken worden gewist.`)],
+    ['Naar inactief', () => projectAction(project, '/api/deactivate', `${project.name} naar inactief?`)],
+    ['Hernoemen', () => renameProject(project)],
+  ]))]);
   update('tabs', [project.panes, current.key], () => project.panes.map(pane => el('a', {
     className: `tab${pane.ref.kind === current.kind && pane.ref.index === current.index ? ' current' : ''}`,
     href: paneHash(project.id, pane.ref),
@@ -292,9 +309,6 @@ function renderPane(current, view) {
     })) : []);
   update('composer', [claude, view.ready, Boolean(view.choice), view.paneID], () => composer(current, view, claude));
   page.parts.status.textContent = note;
-  update('stop', [project.name], () => [el('button', {
-    className: 'stop', type: 'button', text: 'Project stoppen', onclick: () => stopProject(project),
-  })]);
   // The view object of the last answer is what the controls send back.
   page.view = view;
   // While typing, iOS has moved the page to show the field above the keyboard; scrolling would push it behind.
@@ -380,10 +394,19 @@ async function act(path, body, done = () => {}) {
   refresh();
 }
 
-async function stopProject(project) {
-  if (!confirm(`${project.name} stoppen?`)) return;
-  const result = await post('/api/stop', { project: project.id });
+/** Stops, closes or deactivates a project after a yes, and goes to the home page when it worked. */
+async function projectAction(project, path, question) {
+  if (!confirm(question)) return;
+  const result = await post(path, { project: project.id });
   if (result.ok) location.hash = '#/';
+  else alert(errorText(result));
+}
+
+async function renameProject(project) {
+  const name = (prompt('Nieuwe naam', project.name) || '').trim();
+  if (!name || name === project.name) return;
+  const result = await post('/api/rename', { project: project.id, name });
+  if (result.ok) refresh();
   else alert(errorText(result));
 }
 
