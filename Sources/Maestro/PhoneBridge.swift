@@ -212,16 +212,21 @@ struct PhonePaneSnapshot: Sendable {
     /// A Claude pane went from busy to waiting: notify the phone, unless `PushThrottle` holds it back (KTD11).
     /// Sending runs in a task that the main actor never waits for.
     func notifyWaiting(_ pane: PaneID) {
-        guard let push, let id = tracker.project(ofPane: pane), let project = store.project(id),
+        guard let push else { return Self.log.notice("No notification: push is not available") }
+        guard let id = tracker.project(ofPane: pane), let project = store.project(id),
               let view = sessions.panes(of: id).first(where: { $0.spec.pane == pane }),
-              let place = sessions.locate(view).map({ PhonePaneRef(project: $0.project, pane: $0.ref) }),
-              throttle.shouldNotify(place),
-              let payload = try? JSONEncoder().encode(PushPayload(
-                title: project.name, url: "/#/p/\(id.uuidString)/\(place.pane.kind.rawValue)/\(place.pane.index)"))
+              let place = sessions.locate(view).map({ PhonePaneRef(project: $0.project, pane: $0.ref) })
+        else { return Self.log.notice("No notification: pane \(pane.description, privacy: .public) not found") }
+        guard throttle.shouldNotify(place) else {
+            return Self.log.notice("No notification for \(project.name, privacy: .public): held back by the throttle")
+        }
+        guard let payload = try? JSONEncoder().encode(PushPayload(
+            title: project.name, url: "/#/p/\(id.uuidString)/\(place.pane.kind.rawValue)/\(place.pane.index)"))
         else { return }
         Task { [weak self] in
             do {
                 try await push.send(payload, topic: WebPush.topic(for: place))
+                Self.log.notice("Notification for \(project.name, privacy: .public) accepted by the push service")
             } catch WebPushError.noContact {
                 // Once per run, so the log does not fill up while HP has not set it up.
                 guard self?.loggedNoContact == false else { return }
