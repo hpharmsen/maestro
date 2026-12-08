@@ -110,7 +110,7 @@ private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, inde
     let start = PhoneProjectRequest(project: UUID())
     let open = PhoneJanitorOpenRequest(issue: "00042")
     let key = PhonePushKey(key: "BPublicKey")
-    let subscribe = PhonePushSubscription(
+    let subscribe = PushSubscription(
         endpoint: "https://web.push.apple.com/abc", keys: .init(p256dh: "p256", auth: "secret"))
     #expect(try roundTrip(send) == send)
     #expect(try roundTrip(choose) == choose)
@@ -122,6 +122,6 @@ private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, inde
 
 @Test func browserPushSubscriptionJsonDecodes() throws {
     let json = #"{"endpoint":"https://web.push.apple.com/abc","expirationTime":null,"keys":{"p256dh":"p","auth":"a"}}"#
-    let subscription = try JSONDecoder().decode(PhonePushSubscription.self, from: Data(json.utf8))
+    let subscription = try JSONDecoder().decode(PushSubscription.self, from: Data(json.utf8))
     #expect(subscription.keys.auth == "a")
 }
