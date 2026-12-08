@@ -548,7 +548,7 @@ private func chat(_ conversation: Conversation) throws -> [ChatMessage] {
     return reader.chat(projectPath: projectPath, session: sessionA)
 }
 
-private func hp(_ text: String) -> (ChatMessage.Sender, String) { (.hp, text) }
+private func hp(_ text: String) -> (ChatMessage.Sender, String) { (.user, text) }
 private func claude(_ text: String) -> (ChatMessage.Sender, String) { (.claude, text) }
 
 /// The senders and texts of a chat, to compare without the times.
@@ -565,7 +565,7 @@ private func lines(_ pairs: (ChatMessage.Sender, String)...) -> [String] { pairs
     conversation.claude("De knop is blauw.")
     let messages = try chat(conversation)
     #expect(lines(messages) == lines(hp("maak de knop blauw"), claude("Ik kijk eerst."), claude("Nu de kleur."), claude("De knop is blauw.")))
-    #expect(messages.first?.timestamp == "2026-01-01T00:01:00.000Z")
+    #expect(messages.first?.time == "2026-01-01T00:01:00.000Z")
 }
 
 @Test func chatHoldsEveryTextBlockOfAnAssistantLine() throws {
@@ -581,7 +581,7 @@ private func lines(_ pairs: (ChatMessage.Sender, String)...) -> [String] { pairs
         conversation.user("vraag \(index)")
         conversation.claude("antwoord \(index)")
     }
-    let expected = (6...15).flatMap { ["hp: vraag \($0)", "claude: antwoord \($0)"] }
+    let expected = (6...15).flatMap { ["user: vraag \($0)", "claude: antwoord \($0)"] }
     #expect(lines(try chat(conversation)) == expected)
 }
 

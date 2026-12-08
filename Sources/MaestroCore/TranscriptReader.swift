@@ -22,14 +22,20 @@ public struct Transcript: Equatable, Sendable {
     public var isEmpty: Bool { lastMessageUUID == nil }
 }
 
-/// A message of HP or a text of Claude in the chat of a session.
-public struct ChatMessage: Equatable, Sendable {
-    public enum Sender: Sendable { case hp, claude }
+/// A message of HP or a text of Claude in the chat of a session; the phone gets it as JSON.
+public struct ChatMessage: Codable, Hashable, Sendable {
+    public enum Sender: String, Codable, Sendable { case user, claude }
 
     public let sender: Sender
     public let text: String
-    /// When the message was written, in ISO 8601.
-    public let timestamp: String
+    /// When the message was written, in ISO 8601 as the conversation file has it.
+    public let time: String
+
+    public init(sender: Sender, text: String, time: String) {
+        self.sender = sender
+        self.text = text
+        self.time = time
+    }
 }
 
 /// The names in a conversation file of Claude Code; not a public format, so they all live here.
@@ -215,7 +221,7 @@ public struct TranscriptReader: Sendable {
         var messages: [ChatMessage] = []
         while messages.count < Self.maxChatMessages, let data = lines.next() {
             guard let line = TranscriptLine(data, maxCharacters: Self.maxChatCharacters), line.kind != .awaySummary else { continue }
-            messages.append(ChatMessage(sender: line.kind == .user ? .hp : .claude, text: line.text, timestamp: line.timestamp))
+            messages.append(ChatMessage(sender: line.kind == .user ? .user : .claude, text: line.text, time: line.timestamp))
         }
         return messages.reversed()
     }

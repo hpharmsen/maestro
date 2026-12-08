@@ -61,12 +61,15 @@ public struct PhoneIssue: Codable, Hashable, Sendable {
     public var project: Project.ID?
     public var subject: String
     public var explanation: String
+    /// In the group 'Security' of the Janitor page, else in 'Fouten'.
+    public var security: Bool
 
-    public init(id: String, project: Project.ID?, subject: String, explanation: String) {
+    public init(id: String, project: Project.ID?, subject: String, explanation: String, security: Bool = false) {
         self.id = id
         self.project = project
         self.subject = subject
         self.explanation = explanation
+        self.security = security
     }
 }
 
@@ -98,21 +101,6 @@ public struct PhoneHome: Codable, Equatable, Sendable {
     }
 }
 
-/// One message of the conversation of a Claude pane.
-public struct PhoneChatMessage: Codable, Hashable, Sendable {
-    public enum Sender: String, Codable, Sendable { case user, claude }
-
-    public var sender: Sender
-    public var text: String
-    public var time: Date?
-
-    public init(sender: Sender, text: String, time: Date?) {
-        self.sender = sender
-        self.text = text
-        self.time = time
-    }
-}
-
 /// The choice dialog on screen; the fingerprint goes back with the answer.
 public struct PhoneChoice: Codable, Hashable, Sendable {
     public var question: String
@@ -131,11 +119,11 @@ public struct PhonePaneView: Codable, Hashable, Sendable {
     public var pane: PhonePaneRef
     public var paneID: PaneID
     public var ready: Bool
-    public var chat: [PhoneChatMessage]?
+    public var chat: [ChatMessage]?
     public var screen: String?
     public var choice: PhoneChoice?
 
-    public init(pane: PhonePaneRef, paneID: PaneID, ready: Bool, chat: [PhoneChatMessage]? = nil,
+    public init(pane: PhonePaneRef, paneID: PaneID, ready: Bool, chat: [ChatMessage]? = nil,
                 screen: String? = nil, choice: PhoneChoice? = nil) {
         self.pane = pane
         self.paneID = paneID

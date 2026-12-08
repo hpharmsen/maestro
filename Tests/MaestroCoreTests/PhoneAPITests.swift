@@ -88,7 +88,7 @@ private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, inde
     var page = home([(alpha, .running), (project("bravo"), .active), (project("charlie"), .inactive)],
                     panes: [alpha.id: [pane]], waiting: [pane])
     page.running[0].gitDot = .unpushed
-    page.issues = [PhoneIssue(id: "00042", project: alpha.id, subject: "Crash bij opslaan", explanation: "Een fout")]
+    page.issues = [PhoneIssue(id: "00042", project: alpha.id, subject: "Crash bij opslaan", explanation: "Een fout", security: true)]
     page.commands = [CommandButton(title: "Test", command: "/test")]
     #expect(try roundTrip(page) == page)
 }
@@ -96,12 +96,18 @@ private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, inde
 @Test func paneResponseRoundTrips() throws {
     let chat = PhonePaneView(
         pane: ref, paneID: PaneID(), ready: true,
-        chat: [PhoneChatMessage(sender: .user, text: "Hallo", time: Date(timeIntervalSince1970: 1_000)),
-               PhoneChatMessage(sender: .claude, text: "Klaar", time: nil)],
+        chat: [ChatMessage(sender: .user, text: "Hallo", time: "2026-12-08T09:15:00.000Z"),
+               ChatMessage(sender: .claude, text: "Klaar", time: "2026-12-08T09:15:04.250Z")],
         choice: PhoneChoice(question: "Doorgaan?", labels: ["Ja", "Nee"], fingerprint: "abc123"))
     let screen = PhonePaneView(pane: ref, paneID: PaneID(), ready: false, screen: "$ ls\nREADME.md")
     #expect(try roundTrip(chat) == chat)
     #expect(try roundTrip(screen) == screen)
+}
+
+@Test func chatMessageJsonHasTheSenderAndTheTimeAsInTheConversationFile() throws {
+    let message = ChatMessage(sender: .user, text: "Hallo", time: "2026-12-08T09:15:00.000Z")
+    let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(message)) as? [String: String]
+    #expect(json == ["sender": "user", "text": "Hallo", "time": "2026-12-08T09:15:00.000Z"])
 }
 
 @Test func requestsRoundTrip() throws {
