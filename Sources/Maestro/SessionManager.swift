@@ -41,17 +41,30 @@ import SwiftTerm
         return nil
     }
 
+    /// The pane id at a slot of a running project; nil for a slot that does not exist.
+    func pane(at ref: PaneRef, in id: Project.ID) -> PaneID? {
+        let views = panes(of: id, kind: ref.kind)
+        return views.indices.contains(ref.index) ? views[ref.index].spec.pane : nil
+    }
+
+    /// The conversation of a pane once its session line was seen.
+    func conversation(of pane: PaneID) -> String? { conversations[pane] }
+
+    /// The live screen of a pane, not the viewport, as lines, and whether the program asked for application
+    /// cursor keys; nil for an unknown pane (KTD6).
+    func screen(of pane: PaneID) -> (lines: [String], applicationCursor: Bool)? {
+        guard let snapshot = view(of: pane)?.terminalContentSnapshot(region: .history(maximumScrollbackRows: -1))
+        else { return nil }
+        return (snapshot.rows.map(\.text), snapshot.inputState.applicationCursor)
+    }
+
     /// The layout of a project; without a stored one the default of one shell and one Claude.
     func layout(of id: Project.ID) -> PaneLayout { store.project(id)?.panes ?? PaneLayout() }
 
-    /// Starts a pane per slot of the project's layout; false when its folder is gone.
+    /// Starts a pane per slot of the project's layout; false when its folder is gone, which the caller reports.
     func start(_ project: Project) -> Bool {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: project.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            let alert = NSAlert()
-            alert.messageText = "De folder van \(project.name) bestaat niet"
-            alert.informativeText = project.path
-            alert.runModal()
             return false
         }
         let layout = layout(of: project.id)
@@ -123,12 +136,21 @@ import SwiftTerm
     /// Puts text on the prompt of a pane, without Enter, and gives the pane the focus.
     func prefill(_ text: String, in pane: PaneID) { view(of: pane)?.prefill(text) }
 
-    /// Puts text on the prompt of a pane where Claude takes input and gives it the focus; with `submit` Enter
-    /// follows. False for a pane without session line: an Enter in the trust dialog would end Claude.
-    @discardableResult func send(_ text: String, to pane: PaneID, submit: Bool) -> Bool {
+    /// Puts text on the prompt of a pane where Claude takes input, with the focus unless `takeFocus` is false;
+    /// with `submit` Enter follows, unless `stop` says no right before it. False for a pane without session
+    /// line: an Enter in the trust dialog would end Claude.
+    @discardableResult func send(_ text: String, to pane: PaneID, submit: Bool, takeFocus: Bool = true,
+                                 unless stop: (@MainActor () -> Bool)? = nil) -> Bool {
         guard conversations[pane] != nil, let view = view(of: pane) else { return false }
-        view.prefill(text)
-        if submit { view.submit() }
+        view.prefill(text, takeFocus: takeFocus)
+        if submit { view.submit(unless: stop) }
+        return true
+    }
+
+    /// Types a line into a running shell pane, with Enter and without taking the focus; false for any other pane.
+    @discardableResult func type(_ text: String, inShell pane: PaneID) -> Bool {
+        guard let view = view(of: pane), view.spec.kind == .shell, view.process.running else { return false }
+        view.send(txt: text + "\r")
         return true
     }
 

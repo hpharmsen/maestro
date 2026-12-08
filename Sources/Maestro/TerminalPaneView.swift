@@ -116,17 +116,21 @@ final class TerminalPaneView: LocalProcessTerminalView {
         request.openDefault(isRelativeToPane ? spec.resolvedLink(request.link) : nil)
     }
 
-    /// Puts text on the prompt, without Enter, and takes the focus. It goes in as a paste, bracketed where the
-    /// program asked for that: Claude dropped a typed line feed, a pasted one stays.
-    func prefill(_ text: String) {
+    /// Puts text on the prompt, without Enter, and takes the focus unless `takeFocus` is false. It goes in as a
+    /// paste, bracketed where the program asked for that: Claude dropped a typed line feed, a pasted one stays.
+    func prefill(_ text: String, takeFocus: Bool = true) {
         pasteText(text)
-        window?.makeFirstResponder(self)
+        if takeFocus { window?.makeFirstResponder(self) }
     }
 
-    /// Sends Enter after a prefill. Claude Code takes an Enter that arrives together with a paste as part of
-    /// the paste and leaves the text on the prompt, so the Enter follows a moment later.
-    func submit() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.send(txt: "\r") }
+    /// Sends Enter after a prefill, unless `stop` returns true right before it. Claude Code takes an Enter that
+    /// arrives together with a paste as part of the paste and leaves the text on the prompt, so the Enter
+    /// follows a moment later.
+    func submit(unless stop: (@MainActor () -> Bool)? = nil) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let self, stop?() != true else { return }
+            send(txt: "\r")
+        }
     }
 
     /// Starts the process of the spec; a new spec restarts the pane under a new pane id.

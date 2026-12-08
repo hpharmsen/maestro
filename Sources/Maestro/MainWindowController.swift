@@ -41,6 +41,11 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     private var loop: Task<Void, Never>?
     /// The round that fetches the git state of every project in the bar, every minute, also in the background.
     private var barRound: Task<Void, Never>?
+    /// The projects whose 'Afsluiten' runs; no other action may touch their panes meanwhile (KTD15).
+    private(set) var closing: Set<Project.ID> = []
+
+    /// What a click on an issue did: the bottom Claude pane that gets the command, or why nothing opened.
+    enum IssueOpening { case opened(PaneRef), busy, unknown(String), folderGone }
 
     init(store: ProjectStore, tracker: AttentionTracker, sessions: SessionManager, icons: IconStore,
          info: ProjectInfoStore, janitor: JanitorState, commands: CommandBarState) {
@@ -323,15 +328,26 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
 
     // MARK: Actions
 
-    /// Selects a project and starts it when nothing runs yet.
-    func select(_ id: Project.ID) {
+    /// Selects a project and starts it when nothing runs yet; false when its folder is gone, said with an alert
+    /// unless `alertWhenFolderGone` is false.
+    @discardableResult func select(_ id: Project.ID, alertWhenFolderGone: Bool = true) -> Bool {
         if store.status(of: id) == .inactive { store.setStatus(.active, for: id) }
         if store.status(of: id) == .active {
-            guard let project = store.project(id), sessions.start(project) else { return }
+            guard let project = store.project(id) else { return false }
+            guard sessions.start(project) else {
+                if alertWhenFolderGone {
+                    let alert = NSAlert()
+                    alert.messageText = "De folder van \(project.name) bestaat niet"
+                    alert.informativeText = project.path
+                    alert.runModal()
+                }
+                return false
+            }
             // From active to running: the strip opens again and the summary is checked for missed work.
             info.started(id)
         }
         show(id)
+        return true
     }
 
     func stop(_ id: Project.ID) {
@@ -344,6 +360,7 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     /// 'Afsluiten': sends `/clear` to every Claude pane that takes input and stops the project once each gave
     /// its new session line, or after three seconds, so the next start begins with empty conversations.
     func clearAndStop(_ id: Project.ID) {
+        closing.insert(id)
         var pending = Set(sessions.panes(of: id, kind: .claude).map(\.spec.pane)
             .filter { sessions.send("/clear", to: $0, submit: true) })
         var isDone = false
@@ -351,6 +368,7 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
             // HP may have stopped the project himself meanwhile, or started it again after this stop.
             guard let self, !isDone else { return }
             isDone = true
+            closing.remove(id)
             if store.status(of: id) == .running { stop(id) }
         }
         guard !pending.isEmpty else { return finish() }
@@ -511,13 +529,16 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
 
     /// A click on an issue of the Janitor page: opens its project, new when no project lies on or above its
     /// folder, with the strip open, shows the issue between the two columns and puts the command ready
-    /// in a Claude pane. A row whose opening or closing runs ignores the click.
-    func openIssue(_ issue: JanitorIssue) {
-        guard janitor.begin(issue.id) else { return }
+    /// in a Claude pane. A row whose opening or closing runs ignores the click. A gone folder gets an alert
+    /// unless `alertWhenFolderGone` is false.
+    @discardableResult func openIssue(_ issue: JanitorIssue, alertWhenFolderGone: Bool = true) -> IssueOpening {
+        guard janitor.begin(issue.id) else { return .busy }
         defer { janitor.end(issue.id) }
         let project: Project
         switch issue.route(in: store.projects) {
-        case .unknown(let reason): return janitor.message = reason
+        case .unknown(let reason):
+            janitor.message = reason
+            return .unknown(reason)
         case .project(let found): project = found
         case .folder(let path):
             project = store.add(path: path, name: issue.project)
@@ -527,14 +548,16 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         // the project takes the place of the first.
         let pane = IssuePaneView(issue: issue.id, project: issue.project, target: self)
         issuePanes[project.id] = pane
-        select(project.id)
-        // The folder is gone, and `SessionManager.start` already said so.
-        guard store.status(of: project.id) == .running else { return issuePanes[project.id] = nil }
+        guard select(project.id, alertWhenFolderGone: alertWhenFolderGone) else {
+            issuePanes[project.id] = nil
+            return .folderGone
+        }
         // HP may have closed the strip of a project that already ran; the button and the message live there (KTD11).
         if !info.isOpen { toggleStrip(nil) }
         info.rememberIssue(issue.id, for: project.id)
         Task { [janitor] in pane.show(html: await janitor.html(issue.id)) }
         prefill(issue, in: project)
+        return .opened(PaneRef(kind: .claude, index: sessions.panes(of: project.id, kind: .claude).count - 1))
     }
 
     /// The x of the issue pane: takes it away; the issue itself stays open.
