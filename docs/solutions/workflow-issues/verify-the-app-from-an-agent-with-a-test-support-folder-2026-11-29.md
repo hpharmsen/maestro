@@ -1,7 +1,7 @@
 ---
 title: Verify the app from an agent session with a test support folder and process-level checks
 date: 2026-11-29
-last_updated: 2026-12-05
+last_updated: 2026-12-08
 category: workflow-issues
 module: build workflow
 problem_type: workflow_issue
@@ -12,7 +12,7 @@ applies_when:
   - "HP's own Maestro is running on the same machine"
   - "The session has no screen recording or assistive access"
   - "The app calls a CLI with real side effects, such as `janitor`"
-tags: [verification, maestro-support, maestro-janitor, stub, gui, test-instance, runlocal, process-level, debug-hook, terminal-text, claude-session, modal-dialog]
+tags: [verification, maestro-support, maestro-janitor, stub, gui, test-instance, runlocal, process-level, debug-hook, terminal-text, claude-session, modal-dialog, phone-api, rodney]
 ---
 
 # Verify the app from an agent session with a test support folder and process-level checks
@@ -58,6 +58,13 @@ The pane-splits feature had manual verification points for `SessionManager` and 
    What the hook cannot reach: a modal dialog. `NSAlert.runModal` runs the run loop in modal mode, where the timer of the hook does not fire, so a dialog can be neither opened and inspected nor closed from the command file, and opening one hangs the hook until a human clicks. Leave dialogs to HP and say so. The state of the modifier keys is the physical keyboard (`NSEvent.modifierFlags`), so a shift-click cannot be faked either; call the path it takes and report it as that.
 
    Posted mouse events (`NSApp.postEvent`) did not reach the views while the test app stayed in the background, and bringing it to the front would take the focus from HP. Remove the hook and rebuild before the final build.
+
+7. Since the phone server exists, the phone API is the lighter route for anything a pane does, and it needs no debug hook. Add `MAESTRO_PORT=<free port>` to the environment of step 3; the server then takes `curl` from `127.0.0.1` without a Tailscale login. Then:
+   - `POST /api/start` with the project id starts the project like a click on its tile, and `GET /api/pane?project=&column=claude&slot=0` polled every two seconds shows `ready: true` once Claude takes input, with the `paneID` every action needs.
+   - `POST /api/send` asks Claude a question; polling `/api/pane` gives the chat with the answer. That is how an image attachment was proved: upload the file, ask Claude what it sees, and read "een effen rood vlak" back for a red 8 by 8 PNG. The chat also shows what Claude Code made of the prompt, such as `[Image #1]` before the text.
+   - A scratch project folder under `.worktrees/` (ignored by git, under the trusted parent `/Users/hp/proj/maestro`) gets no trust dialog, so `ready` comes within seconds. Move the folder away afterwards.
+   - For the web app itself, `rodney start`, `rodney open http://127.0.0.1:<port>/#/p/<id>/claude/0`, `rodney screenshot -w 390 -h 800 <file>` and `rodney count <selector>` show the phone page as Chrome draws it; `rodney file <input selector> <path>` drives the file input of the +. The Playwright suite in `Tests/Web` covers the same page against a stub and is the regression test; Rodney is for the eye.
+   - Write a JSON answer to a file instead of `echo "$R"`: zsh's `echo` turns the `\n` inside a JSON string into a real line break, and the decoder then reports an invalid control character that is not in the answer.
 
 What stays manual for HP: real mouse clicks, shortcuts, divider drags, tooltips and focus as it looks on screen. Say so in the report instead of counting a direct call as a click.
 
