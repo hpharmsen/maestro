@@ -47,6 +47,8 @@ private enum Format {
     static let origin = "origin", kind = "kind"
     static let user = "user", assistant = "assistant", system = "system", awaySummary = "away_summary"
     static let toolResult = "tool_result", taskNotification = "task-notification", synthetic = "<synthetic>", cli = "cli"
+    /// The tags of a slash command that HP gave arguments; the name tag comes first when there are none.
+    static let commandMessage = "command-message", commandName = "command-name", commandArgs = "command-args"
     /// A message of HP that starts like this was written by Claude Code, not by HP.
     static let noisePrefixes = [
         "<task-notification>", "<command-name>", "<local-command-stdout>", "<local-command-caveat>",
@@ -61,6 +63,18 @@ private enum Format {
 
     /// A key with a string value, spelled as the files spell it: without spaces.
     private static func pair(_ key: String, _ value: String) -> String { "\"\(key)\":\"\(value)\"" }
+
+    /// A slash command as HP typed it: the name, a space and the arguments; nil for a text that is no command.
+    static func slashCommand(_ text: String) -> String? {
+        guard text.hasPrefix("<\(commandMessage)>"), let name = content(of: commandName, in: text) else { return nil }
+        return [name, content(of: commandArgs, in: text)].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// The text between `<tag>` and `</tag>`; nil without both.
+    private static func content(of tag: String, in text: String) -> String? {
+        guard let open = text.range(of: "<\(tag)>"), let close = text.range(of: "</\(tag)>", range: open.upperBound..<text.endIndex) else { return nil }
+        return String(text[open.upperBound..<close.lowerBound])
+    }
 
     /// The folder of a project: its path with every character outside ASCII letters and digits as a hyphen.
     static func folderName(for path: String) -> String {
@@ -93,7 +107,8 @@ private struct TranscriptLine {
                   (json[Format.origin] as? [String: Any])?[Format.kind] as? String != Format.taskNotification,
                   !blocks.contains(where: { $0[Format.type] as? String == Format.toolResult }) else { return nil }
             kind = .user
-            text = message[Format.content] as? String ?? blockText
+            let raw = message[Format.content] as? String ?? blockText
+            text = Format.slashCommand(raw) ?? raw
         case (Format.assistant, _):
             guard message[Format.model] as? String != Format.synthetic, json[Format.isApiErrorMessage] as? Bool != true else { return nil }
             kind = .assistant

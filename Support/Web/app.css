@@ -132,10 +132,19 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 
 /* Chat */
 .chat { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; }
-.msg { max-width: 92%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg { max-width: 92%; padding: 8px 12px; border-radius: 14px; overflow-wrap: anywhere; }
 .msg.claude { align-self: flex-start; background: var(--soft); }
-.msg.hp { align-self: flex-end; background: var(--hp); }
+.msg.hp { align-self: flex-end; background: var(--hp); white-space: pre-wrap; }
 .msg .time { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+/* Markdown of Claude: blocks space themselves, the last one not before the time */
+.msg p, .msg ul, .msg ol, .msg pre, .msg h3, .msg h4, .msg h5 { margin: 0 0 8px; }
+.msg > :last-child, .msg > :has(+ .time) { margin-bottom: 0; }
+.msg h3 { font-size: 16px; font-weight: 600; }
+.msg h4, .msg h5 { font-size: 15px; font-weight: 600; }
+.msg ul, .msg ol { padding-left: 20px; }
+.msg pre { font: 12px/1.35 ui-monospace, Menlo, monospace; white-space: pre; overflow-x: auto; padding: 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.06); }
+.msg code { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; }
+.msg a { color: var(--accent); text-decoration: underline; }
 .notice { padding: 16px 0; color: var(--muted); text-align: center; }
 .working { color: var(--muted); font-style: italic; padding: 0 0 8px; }
 
@@ -156,8 +165,9 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
   display: block; width: 100%; text-align: left; margin: 6px 0; padding: 10px 12px;
   border: 1px solid var(--accent); border-radius: 10px; background: none; color: var(--accent);
 }
-.commands { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.commands { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
 .commands button { padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); font-size: 14px; }
+.commands .sep { width: 1px; height: 16px; background: var(--line); margin: 0 2px; }
 
 .composer { display: flex; gap: 8px; align-items: flex-end; }
 .composer textarea, .composer input {
@@ -166,6 +176,8 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 }
 .composer input { font-family: ui-monospace, Menlo, monospace; }
 .composer button { padding: 8px 14px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; }
+.attach { padding: 8px 12px; border-radius: 10px; background: var(--soft); color: var(--accent); font-size: 22px; line-height: 22px; font-weight: 600; }
+.attach input { display: none; }
 .status { font-size: 14px; min-height: 0; }
 .status:not(:empty) { padding-top: 6px; }
 

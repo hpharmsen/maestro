@@ -140,6 +140,22 @@ struct PhonePaneSnapshot: Sendable {
         }
     }
 
+    /// Puts the path of a stored file on the prompt of a Claude pane, without Enter and without the focus, as a file
+    /// dropped on the pane on the Mac does; Claude Code shows a pasted image path as [Image #1]. Decided as plain text
+    /// and not through `Action(text:in:)`, because a path starts with `/` and would count as a command.
+    func attach(_ ref: PhonePaneRef, paneID: PaneID, path: String) -> PhoneReply {
+        if window.closing.contains(ref.project) { return .closing }
+        guard ref.pane.kind == .claude else { return .error(422, "Een bijlage kan alleen naar Claude") }
+        let (now, _, decision) = decide(ref, paneID: paneID, fingerprint: nil, action: .text)
+        switch decision {
+        case .send:
+            guard let now else { return .changed }
+            return sessions.send(DroppedFiles.pasteText([path]), to: now, submit: false, takeFocus: false) ? .ok() : .changed
+        case .refuse: return .error(422, "Deze pane neemt nu geen invoer")
+        default: return .changed
+        }
+    }
+
     /// Picks an option of the choice on screen with its digit.
     func choose(_ request: PhoneChooseRequest) -> PhoneReply {
         if window.closing.contains(request.pane.project) { return .closing }

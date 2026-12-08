@@ -6,12 +6,12 @@ private let tsHost = "voorbeeld.tailabc.ts.net", login = "alex@example.com"
 
 /// Runs the guard with a valid JSON POST from the phone, overridable per field.
 private func check(
-    method: String = "POST", host: String? = tsHost, origin: String? = nil,
+    method: String = "POST", path: String = "/api/send", host: String? = tsHost, origin: String? = nil,
     contentType: String? = "application/json", bodyLength: Int = 20,
     login sent: String? = login, expected: String? = login, testRun: Bool = false
 ) -> PhoneRequestGuard.Verdict {
     PhoneRequestGuard.check(
-        method: method, host: host, origin: origin, contentType: contentType, bodyLength: bodyLength,
+        method: method, path: path, host: host, origin: origin, contentType: contentType, bodyLength: bodyLength,
         login: sent, expectedLogin: expected, port: 7766, testRun: testRun)
 }
 
@@ -68,6 +68,22 @@ private func check(
     #expect(check(bodyLength: 65 * 1024) == .payloadTooLarge)
     #expect(check(bodyLength: 64 * 1024 + 1) == .payloadTooLarge)
     #expect(check(bodyLength: 64 * 1024) == .allow)
+}
+
+@Test func uploadTakesOctetStreamUpTo20Megabytes() {
+    #expect(check(path: "/api/upload", contentType: "application/octet-stream", bodyLength: 5 * 1024 * 1024) == .allow)
+    #expect(check(path: "/api/upload", contentType: "application/octet-stream", bodyLength: 25 * 1024 * 1024) == .payloadTooLarge)
+    #expect(check(path: "/api/upload", contentType: "application/json", bodyLength: 20) == .unsupportedMediaType)
+}
+
+@Test func jsonRouteKeepsThe64KilobyteLimit() {
+    #expect(check(bodyLength: 5 * 1024 * 1024) == .payloadTooLarge)
+}
+
+@Test func bodyLimitIs20MegabytesForUploadPostOnly() {
+    #expect(PhoneRequestGuard.bodyLimit(method: "POST", path: "/api/upload") == 20 * 1024 * 1024)
+    #expect(PhoneRequestGuard.bodyLimit(method: "GET", path: "/api/upload") == 64 * 1024)
+    #expect(PhoneRequestGuard.bodyLimit(method: "POST", path: "/api/send") == 64 * 1024)
 }
 
 @Test func getWithoutContentTypeIsAllowed() {
