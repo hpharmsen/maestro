@@ -1,0 +1,447 @@
+// The Maestro web app for the phone: one page with hash routes, no framework, no build step.
+// Data only ever reaches the page through textContent (KTD13); it asks the Mac for the state (KTD3).
+'use strict';
+
+const app = document.getElementById('app');
+const offline = document.getElementById('offline');
+const HOME_EVERY = 3000, PANE_EVERY = 2000;
+
+let home = null;          // the last answer of /api/home
+let failures = 0;         // failed asks in a row; two show 'Mac niet bereikbaar'
+let timer = null;
+let generation = 0;       // an answer for an older route or ask is dropped
+let page = null;          // the skeleton of the page on screen: {key, parts, signatures}
+let pending = false;      // a button was tapped; buttons stay off until the next pane answer
+const drafts = new Map(); // text in the input field per pane, kept across asks and 409s
+const starting = new Map(); // project id to 'Starten...' or the error of its start
+let note = '';            // one line under the input after a send that did not go through
+
+// Elements
+
+/** An element with properties, listeners ('onclick') and children; 'text' sets textContent. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === 'text') node.textContent = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else node[key] = value;
+  }
+  node.append(...present(children));
+  return node;
+}
+
+/** Leaves out the children that are not there. */
+function present(children) {
+  return children.filter(child => child !== null && child !== undefined && child !== false);
+}
+
+function paneLabel(ref) {
+  return `${ref.kind === 'claude' ? 'Claude' : 'Shell'} ${ref.index + 1}`;
+}
+
+function paneHash(project, ref) {
+  return `#/p/${encodeURIComponent(project)}/${ref.kind}/${ref.index}`;
+}
+
+function initials(name) {
+  return name.split(/[\s_-]+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('');
+}
+
+const noIcon = new Set(); // projects whose icon the Mac does not have, so a redraw does not ask again
+
+/** The project icon, or its initials when the Mac has none. */
+function icon(project) {
+  const letters = () => el('span', { className: 'icon', text: initials(project.name) });
+  if (noIcon.has(project.id)) return letters();
+  const image = el('img', { className: 'icon', alt: '', src: `/icons/${encodeURIComponent(project.id)}.png` });
+  image.addEventListener('error', () => { noIcon.add(project.id); image.replaceWith(letters()); });
+  return image;
+}
+
+/** The waiting dot or the busy spinner, like the tile. */
+function stateMark(state) {
+  if (state === 'waiting') return el('span', { className: 'dot waiting', title: 'Wacht' });
+  if (state === 'busy') return el('span', { className: 'spinner', title: 'Bezig' });
+  return null;
+}
+
+function marks(project) {
+  return el('span', { className: 'marks' }, stateMark(project.state),
+    project.gitDot ? el('span', { className: `dot git ${project.gitDot}` }) : null);
+}
+
+function heading(title, back) {
+  return el('div', { className: 'top' }, back ? el('a', { className: 'back', href: back, text: '‹' }) : null,
+    el('h1', { text: title }));
+}
+
+function show(...children) {
+  app.replaceChildren(...present(children));
+}
+
+/** Renders a part again only when its data changed, so a tap or a selection is not lost every two seconds. */
+function update(part, data, render) {
+  const signature = JSON.stringify(data);
+  if (page.signatures[part] === signature) return;
+  page.signatures[part] = signature;
+  page.parts[part].replaceChildren(...present(render()));
+}
+
+// Talking to the Mac
+
+/** GET or POST; a network error or a 5xx throws for a GET, so the ask counts as failed. */
+async function api(path, body) {
+  const options = body === undefined ? { cache: 'no-store' }
+    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const response = await fetch(path, options);
+  let data = null;
+  try { data = await response.json(); } catch (_) { /* an answer without JSON, such as a 409 or a 404 */ }
+  if (body === undefined && response.status >= 500) throw new Error(`HTTP ${response.status}`);
+  return { status: response.status, ok: response.ok, data };
+}
+
+function errorText(result) {
+  return (result.data && (result.data.error || result.data.message)) || `Fout ${result.status}`;
+}
+
+/** A POST from a button; a network error gives a text instead of throwing. */
+async function post(path, body) {
+  try { return await api(path, body); } catch (_) { return { status: 0, ok: false, data: { error: 'Mac niet bereikbaar' } }; }
+}
+
+async function loadHome() {
+  const result = await api('/api/home');
+  if (!result.ok) throw new Error(errorText(result));
+  home = result.data;
+  return home;
+}
+
+function findProject(id) {
+  return [...home.running, ...home.active].find(project => project.id === id);
+}
+
+function projectName(id) {
+  const project = [...home.running, ...home.active, ...home.inactive].find(item => item.id === id);
+  return project ? project.name : '';
+}
+
+// Routes
+
+function route() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  if (parts[0] === 'janitor') return { name: 'janitor', key: 'janitor' };
+  if (parts[0] === 'p' && parts[1]) {
+    const index = Number(parts[3]);
+    if ((parts[2] === 'claude' || parts[2] === 'shell') && Number.isInteger(index) && index >= 0) {
+      return { name: 'pane', project: parts[1], kind: parts[2], index, key: `pane/${parts[1]}/${parts[2]}/${index}` };
+    }
+    return { name: 'project', project: parts[1], key: `project/${parts[1]}` };
+  }
+  return { name: 'home', key: 'home' };
+}
+
+/** Asks for the state of the current route and plans the next ask while the page is visible. */
+async function refresh() {
+  clearTimeout(timer);
+  const ask = ++generation;
+  const current = route();
+  try {
+    await routes[current.name](current, () => ask === generation);
+    if (ask === generation) failures = 0;
+  } catch (_) {
+    if (ask === generation) failures++;
+  }
+  if (ask !== generation) return;
+  offline.hidden = failures < 2;
+  if (document.visibilityState === 'visible') timer = setTimeout(refresh, current.name === 'pane' ? PANE_EVERY : HOME_EVERY);
+}
+
+const routes = {
+  async home(_, fresh) {
+    await loadHome();
+    if (fresh()) renderHome();
+  },
+  async janitor(_, fresh) {
+    await loadHome();
+    if (fresh()) renderJanitor();
+  },
+  async project(current, fresh) {
+    await loadHome();
+    if (!fresh()) return;
+    const project = findProject(current.project);
+    if (project && project.panes.length) {
+      // Open on the pane that waits longest, else the first one.
+      starting.delete(project.id);
+      const waiting = home.waiting.find(item => item.pane.project === project.id);
+      location.replace(paneHash(project.id, waiting ? waiting.pane.pane : project.panes[0].ref));
+      return;
+    }
+    renderNotRunning(current.project);
+  },
+  async pane(current, fresh) {
+    const query = `project=${encodeURIComponent(current.project)}&column=${current.kind}&slot=${current.index}`;
+    const [result] = await Promise.all([api(`/api/pane?${query}`), loadHome()]);
+    if (!fresh()) return;
+    if (!result.ok) {
+      // The pane is gone, for example closed on the Mac: back to the project.
+      location.replace(`#/p/${encodeURIComponent(current.project)}`);
+      return;
+    }
+    pending = false;
+    renderPane(current, result.data);
+  },
+};
+
+// Home page
+
+function renderHome() {
+  const waiting = home.waiting.map(item => el('a', { className: 'row', href: paneHash(item.pane.project, item.pane.pane) },
+    el('span', { className: 'dot waiting' }),
+    el('span', { className: 'name', text: item.projectName }),
+    el('span', { className: 'note', text: paneLabel(item.pane.pane) })));
+  const running = home.running.map(project => el('a', { className: 'row', href: `#/p/${encodeURIComponent(project.id)}` },
+    icon(project), el('span', { className: 'name', text: project.name }), marks(project)));
+  const active = home.active.map(project => el('button', { className: 'row', type: 'button', onclick: () => start(project.id) },
+    icon(project), el('span', { className: 'name', text: project.name }),
+    starting.has(project.id) ? el('span', { className: 'note', text: starting.get(project.id) }) : marks(project)));
+  const inactive = home.inactive.map(project => el('button', { className: 'row text', type: 'button', onclick: () => start(project.id) },
+    el('span', { className: 'name', text: project.name }),
+    starting.has(project.id) ? el('span', { className: 'note', text: starting.get(project.id) }) : null));
+  page = null;
+  show(heading('Maestro'),
+    el('a', { className: 'row janitor', href: '#/janitor' }, el('span', { className: 'name', text: 'Janitor' }),
+      el('span', { className: 'count', text: String(home.issues.length) })),
+    waiting.length ? el('h2', { text: 'Wacht op jou' }) : null, ...waiting,
+    running.length ? el('h2', { text: 'Claude draait' }) : null, ...running,
+    active.length ? el('h2', { text: 'Actief' }) : null, ...active,
+    inactive.length ? el('h2', { text: 'Inactief' }) : null, ...inactive);
+}
+
+/** Starts a project like a click on its tile; the Mac switches along (R137). */
+async function start(id) {
+  if (starting.get(id) === 'Starten...') return;
+  starting.set(id, 'Starten...');
+  renderAfterStart(id);
+  const result = await post('/api/start', { project: id });
+  if (result.ok) {
+    location.hash = `#/p/${encodeURIComponent(id)}`;
+  } else {
+    starting.set(id, errorText(result));
+    renderAfterStart(id);
+  }
+}
+
+function renderAfterStart(id) {
+  const current = route();
+  if (current.name === 'home') renderHome();
+  else if (current.name === 'project' && current.project === id) renderNotRunning(id);
+}
+
+/** A project without panes yet: 'Starten...', the error of its start, or a button to start it. */
+function renderNotRunning(id) {
+  const name = projectName(id);
+  if (!name) { location.replace('#/'); return; }
+  const state = starting.get(id);
+  page = null;
+  show(heading(name, '#/'), state
+    ? el('p', { className: state === 'Starten...' ? 'muted' : 'error', text: state })
+    : null,
+  state === 'Starten...' ? null : el('button', { className: 'start', type: 'button', text: 'Starten', onclick: () => start(id) }));
+}
+
+// Project with a pane
+
+/** Builds the page of a pane once; asks only fill its parts, so the input field keeps focus and text. */
+function paneSkeleton(current) {
+  if (page && page.key === current.key) return page;
+  const parts = {
+    header: el('div'), tabs: el('nav', { className: 'tabs' }), body: el('div'), working: el('div'),
+    choice: el('div', { className: 'choice' }), commands: el('div', { className: 'commands' }),
+    composer: el('form', { className: 'composer' }), status: el('div', { className: 'status error' }),
+    stop: el('div'),
+  };
+  const dock = el('div', { className: 'dock' }, parts.choice, parts.commands, parts.composer, parts.status);
+  page = { key: current.key, parts, signatures: {} };
+  note = '';
+  show(parts.header, parts.tabs, parts.body, parts.working, dock, parts.stop);
+  return page;
+}
+
+function renderPane(current, view) {
+  const project = findProject(current.project);
+  if (!project) { location.replace(`#/p/${encodeURIComponent(current.project)}`); return; }
+  const tab = project.panes.find(pane => pane.ref.kind === current.kind && pane.ref.index === current.index);
+  const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 60;
+  paneSkeleton(current);
+  const claude = current.kind === 'claude';
+
+  update('header', [project.name], () => [heading(project.name, '#/')]);
+  update('tabs', [project.panes, current.key], () => project.panes.map(pane => el('a', {
+    className: `tab${pane.ref.kind === current.kind && pane.ref.index === current.index ? ' current' : ''}`,
+    href: paneHash(project.id, pane.ref),
+  }, el('span', { text: paneLabel(pane.ref) }), stateMark(pane.state))));
+  update('body', [view.ready, view.chat, view.screen], () => paneBody(claude, view));
+  update('working', [claude && view.ready && tab && tab.state === 'busy'], () =>
+    claude && view.ready && tab && tab.state === 'busy' ? [el('div', { className: 'working', text: 'Claude werkt...' })] : []);
+  update('choice', [view.ready && view.choice, pending], () => view.ready && view.choice ? choiceButtons(view) : []);
+  update('commands', [claude && view.ready ? home.commands : [], pending], () =>
+    claude && view.ready ? home.commands.map(command => el('button', {
+      type: 'button', text: command.title, disabled: pending,
+      onclick: () => send(current, view, command.command),
+    })) : []);
+  update('composer', [claude, view.ready, Boolean(view.choice), view.paneID], () => composer(current, view, claude));
+  page.parts.status.textContent = note;
+  update('stop', [project.name], () => [el('button', {
+    className: 'stop', type: 'button', text: 'Project stoppen', onclick: () => stopProject(project),
+  })]);
+  // The view object of the last answer is what the controls send back.
+  page.view = view;
+  if (atBottom) window.scrollTo(0, document.body.scrollHeight);
+}
+
+/** Chat for Claude, screen text for a shell, or why the pane takes no input yet (R145, R158). */
+function paneBody(claude, view) {
+  if (!view.ready) return [el('p', { className: 'notice', text: 'Wacht op bevestiging op de Mac' })];
+  if (Array.isArray(view.chat)) {
+    if (!view.chat.length) return [el('p', { className: 'notice', text: 'Nieuw gesprek' })];
+    return [el('div', { className: 'chat' }, ...view.chat.map(message))];
+  }
+  if (typeof view.screen === 'string') return [el('pre', { className: 'screen', text: view.screen })];
+  return claude ? [el('p', { className: 'notice', text: 'Nieuw gesprek' })] : [];
+}
+
+function message(item) {
+  const time = item.time || item.timestamp;
+  const date = time ? new Date(time) : null;
+  return el('div', { className: `msg ${item.sender === 'claude' ? 'claude' : 'hp'}`, text: item.text },
+    date && !isNaN(date) ? el('span', { className: 'time', text: date.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }) }) : null);
+}
+
+/** The question with a button per option; a dialog without options is answered on the Mac. */
+function choiceButtons(view) {
+  const choice = view.choice;
+  const question = choice.question ? el('div', { className: 'question', text: choice.question }) : null;
+  if (!choice.labels.length) return [question, el('p', { className: 'muted', text: 'Beantwoord op de Mac' })];
+  return [question, ...choice.labels.map((label, index) => el('button', {
+    type: 'button', text: `${index + 1}. ${label}`, disabled: pending,
+    onclick: () => act('/api/choose', { pane: view.pane, paneID: view.paneID, fingerprint: choice.fingerprint, index }),
+  }))];
+}
+
+/** The input field: text for Claude ('Antwoord als tekst' with a choice on screen, R148), a command line for a shell. */
+function composer(current, view, claude) {
+  if (!view.ready) return [];
+  const label = claude ? (view.choice ? 'Antwoord als tekst' : 'Bericht aan Claude') : 'Commando';
+  const field = claude
+    ? el('textarea', { rows: 2, placeholder: label, ariaLabel: label, value: drafts.get(current.key) || '' })
+    : el('input', { type: 'text', placeholder: label, ariaLabel: label, value: drafts.get(current.key) || '',
+        autocapitalize: 'off', autocomplete: 'off', spellcheck: false });
+  field.addEventListener('input', () => drafts.set(current.key, field.value));
+  const button = el('button', { type: 'submit', text: 'Stuur' });
+  const form = page.parts.composer;
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (field.value.trim()) send(current, page.view, field.value, field);
+  };
+  return [field, button];
+}
+
+/** Sends text or a command to the pane with the fingerprint of the choice it showed; `field` is emptied when it went. */
+function send(current, view, text, field = null) {
+  const body = { pane: view.pane, paneID: view.paneID, fingerprint: view.choice ? view.choice.fingerprint : null, text, submit: true };
+  act('/api/send', body, () => {
+    if (!field) return;
+    drafts.delete(current.key);
+    field.value = '';
+  });
+}
+
+/** A POST for the pane on screen; a 409 asks again at once and leaves the text where it was (R154). */
+async function act(path, body, done = () => {}) {
+  if (pending) return;
+  pending = true;
+  note = '';
+  clearTimeout(timer);
+  generation++;
+  app.querySelectorAll('.dock button').forEach(button => { button.disabled = true; });
+  const result = await post(path, body);
+  if (result.ok) {
+    done();
+  } else {
+    pending = false;
+    note = result.status === 409 ? 'Veranderd op de Mac, niet verstuurd' : errorText(result);
+    const shown = note;
+    setTimeout(() => { if (note === shown) note = ''; }, 6000);
+  }
+  // The buttons were turned off by hand; the next answer draws them again.
+  if (page) ['choice', 'commands', 'composer'].forEach(part => delete page.signatures[part]);
+  refresh();
+}
+
+async function stopProject(project) {
+  if (!confirm(`${project.name} stoppen?`)) return;
+  const result = await post('/api/stop', { project: project.id });
+  if (result.ok) location.hash = '#/';
+  else alert(errorText(result));
+}
+
+// Janitor
+
+const opening = new Set(); // issues that are being opened
+
+function renderJanitor() {
+  // Two groups like the Janitor page on the Mac; 'security' is read when the Mac sends it.
+  const errors = home.issues.filter(issue => !issue.security);
+  const security = home.issues.filter(issue => issue.security);
+  page = null;
+  show(heading('Janitor', '#/'),
+    home.issues.length ? null : el('p', { className: 'muted', text: 'Er staat niets open.' }),
+    ...group('Fouten', 'errors', errors, 'Geen fouten open'),
+    ...group('Security', 'security', security, 'Geen security-issues open'));
+}
+
+function group(title, kind, issues, empty) {
+  return [
+    el('div', { className: `group-title ${kind}` }, el('strong', { text: title }), el('span', { className: 'muted', text: String(issues.length) })),
+    ...(issues.length ? issues.map(issueRow) : [el('p', { className: 'muted', text: empty })]),
+  ];
+}
+
+function issueRow(issue) {
+  const name = issue.project ? projectName(issue.project) : '';
+  return el('button', { className: 'issue', type: 'button', disabled: opening.has(issue.id), onclick: () => openIssue(issue) },
+    el('div', { className: 'facts', text: [`#${issue.id}`, name, opening.has(issue.id) ? 'Openen...' : ''].filter(Boolean).join('  ') }),
+    el('div', { className: 'explanation', text: issue.explanation || issue.subject }));
+}
+
+/** Opens the issue like the Mac, with '/janitor <nr> ' ready in the Claude pane, and shows that pane (R156). */
+async function openIssue(issue) {
+  opening.add(issue.id);
+  renderJanitor();
+  const result = await post('/api/janitor/open', { issue: issue.id });
+  opening.delete(issue.id);
+  const place = result.data;
+  if (result.ok && place && place.project && place.pane) {
+    location.hash = paneHash(place.project, place.pane);
+  } else if (result.ok && place && place.project) {
+    location.hash = `#/p/${encodeURIComponent(place.project)}`;
+  } else {
+    renderJanitor();
+    alert(errorText(result));
+  }
+}
+
+// Start
+
+window.addEventListener('hashchange', () => {
+  if (page && page.key === route().key) return;
+  page = null;
+  pending = false;
+  show(el('p', { className: 'muted', text: 'Laden...' }));
+  refresh();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') refresh();
+  else clearTimeout(timer);
+});
+refresh();
