@@ -67,6 +67,10 @@ final class PhoneServer: HTTPHandler, Sendable {
         case ("POST", "/api/choose"): return await act(body) { (bridge, request: PhoneChooseRequest) in bridge.choose(request) }
         case ("POST", "/api/start"): return await act(body) { (bridge, request: PhoneProjectRequest) in bridge.start(request) }
         case ("POST", "/api/stop"): return await act(body) { (bridge, request: PhoneProjectRequest) in bridge.stop(request) }
+        case ("POST", "/api/close"): return await act(body) { (bridge, request: PhoneProjectRequest) in bridge.close(request) }
+        case ("POST", "/api/deactivate"):
+            return await act(body) { (bridge, request: PhoneProjectRequest) in bridge.deactivate(request) }
+        case ("POST", "/api/rename"): return await act(body) { (bridge, request: PhoneRenameRequest) in bridge.rename(request) }
         case ("POST", "/api/janitor/open"):
             return await act(body) { (bridge, request: PhoneJanitorOpenRequest) in bridge.openIssue(request) }
         case ("GET", "/api/push/key"): return reply(await MainActor.run { [bridge] in bridge.pushKey() })

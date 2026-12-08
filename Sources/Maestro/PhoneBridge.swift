@@ -164,9 +164,29 @@ struct PhonePaneSnapshot: Sendable {
     }
 
     func stop(_ request: PhoneProjectRequest) -> PhoneReply {
+        onKnownProject(request.project) { if store.status(of: $0) == .running { window.stop($0) } }
+    }
+
+    /// 'Afsluiten' like the tile menu: `/clear` to every Claude pane, then stop.
+    func close(_ request: PhoneProjectRequest) -> PhoneReply {
+        onKnownProject(request.project) { if store.status(of: $0) == .running { window.clearAndStop($0) } }
+    }
+
+    func deactivate(_ request: PhoneProjectRequest) -> PhoneReply {
+        onKnownProject(request.project) { window.deactivate($0) }
+    }
+
+    func rename(_ request: PhoneRenameRequest) -> PhoneReply {
         if window.closing.contains(request.project) { return .closing }
         guard store.project(request.project) != nil else { return .error(404, "Onbekend project") }
-        if store.status(of: request.project) == .running { window.stop(request.project) }
+        return window.rename(request.project, to: request.name) ? .ok() : .error(422, "Een lege naam kan niet")
+    }
+
+    /// Runs a project action unless the project is unknown or being closed.
+    private func onKnownProject(_ id: Project.ID, _ action: (Project.ID) -> Void) -> PhoneReply {
+        if window.closing.contains(id) { return .closing }
+        guard store.project(id) != nil else { return .error(404, "Onbekend project") }
+        action(id)
         return .ok()
     }
 
