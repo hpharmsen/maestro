@@ -214,7 +214,8 @@ function renderHome() {
     waiting.length ? el('h2', { text: 'Wacht op jou' }) : null, ...waiting,
     running.length ? el('h2', { text: 'Claude draait' }) : null, ...running,
     active.length ? el('h2', { text: 'Actief' }) : null, ...active,
-    inactive.length ? el('h2', { text: 'Inactief' }) : null, ...inactive);
+    inactive.length ? el('h2', { text: 'Inactief' }) : null, ...inactive,
+    notificationsRow());
 }
 
 /** Starts a project like a click on its tile; the Mac switches along (R137). */
@@ -383,6 +384,52 @@ async function stopProject(project) {
   const result = await post('/api/stop', { project: project.id });
   if (result.ok) location.hash = '#/';
   else alert(errorText(result));
+}
+
+// Notifications
+
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const canPush = standalone && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+/** The four states of notifications: not on the home screen, not asked yet (a button), allowed, refused. */
+function notificationsRow() {
+  if (!canPush) return el('p', { className: 'muted', text: 'Voeg Maestro toe aan het beginscherm voor meldingen' });
+  if (Notification.permission === 'granted') return el('p', { className: 'muted', text: 'Meldingen staan aan' });
+  if (Notification.permission === 'denied') return el('p', { className: 'muted', text: 'Meldingen staan uit in iOS-instellingen' });
+  return el('button', { className: 'start', type: 'button', text: 'Meldingen aan', onclick: enableNotifications });
+}
+
+async function enableNotifications() {
+  // iOS asks only from a tap, so this runs straight from the button.
+  if (await Notification.requestPermission() === 'granted') await subscribe();
+  if (route().name === 'home' && home) renderHome();
+}
+
+/** Subscribes, or takes the existing subscription, and sends it to the Mac, which keeps it up to date (R152). */
+async function subscribe() {
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      const result = await api('/api/push/key');
+      if (!result.ok) throw new Error(errorText(result));
+      const key = Uint8Array.from(atob(result.data.key), char => char.charCodeAt(0));
+      subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    }
+    const sent = await post('/api/push/subscribe', subscription.toJSON());
+    if (!sent.ok) throw new Error(errorText(sent));
+  } catch (error) {
+    alert(`Meldingen aanzetten lukte niet: ${error.message}`);
+  }
+}
+
+if (canPush) {
+  navigator.serviceWorker.register('sw.js');
+  // A tap on a notification while the app is open: the service worker tells where to go.
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.data && typeof event.data.url === 'string') location.hash = new URL(event.data.url, location.href).hash;
+  });
+  if (Notification.permission === 'granted') subscribe();
 }
 
 // Janitor

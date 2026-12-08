@@ -13,6 +13,7 @@ import os
     private var janitor: JanitorState?
     private var windowController: MainWindowController?
     private var phoneServer: Task<Void, Never>?
+    private var phoneBridge: PhoneBridge?
     /// Keeps the Mac from sleeping by itself while the app runs, so the phone reaches it; the screen may sleep (KTD12).
     private var awake: (any NSObjectProtocol)?
 
@@ -54,8 +55,10 @@ import os
         info.summariseBar()
         // Keeps the Janitor list and the summary per issue fresh without the page being opened (R84).
         janitor.start()
-        startPhoneServer(PhoneBridge(store: store, tracker: tracker, sessions: sessions, info: info, janitor: janitor,
-                                     commands: commands, window: windowController), support: support)
+        let bridge = PhoneBridge(store: store, tracker: tracker, sessions: sessions, info: info, janitor: janitor,
+                                 commands: commands, window: windowController, support: support)
+        phoneBridge = bridge
+        startPhoneServer(bridge, support: support)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -134,8 +137,13 @@ import os
     private func applyNewEvents() {
         for line in eventLog?.readNew() ?? [] {
             switch line {
-            // The sound plays for every pane that starts waiting, also for the visible project (R15).
-            case .state(let event): if tracker.apply(event) { NSSound(named: "Glass")?.play() }
+            // The sound plays for every pane that starts waiting, also for the visible project (R15); the phone
+            // gets a notification after it, held back by `PushThrottle` (KTD11).
+            case .state(let event):
+                if tracker.apply(event) {
+                    NSSound(named: "Glass")?.play()
+                    phoneBridge?.notifyWaiting(event.pane)
+                }
             case .session(let pane, let id): sessions?.remember(conversation: id, of: pane)
             }
         }

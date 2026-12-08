@@ -1,5 +1,6 @@
 import AppKit
 import MaestroCore
+import os
 
 /// An answer of the bridge: an HTTP status and a value the server encodes off the main actor (KTD14).
 struct PhoneReply: Sendable {
@@ -18,6 +19,12 @@ struct PhoneOK: Codable, Sendable { var ok = true }
 
 struct PhoneError: Codable, Sendable { let error: String }
 
+/// The VAPID public key as base64, the `applicationServerKey` of the phone.
+struct PhonePushKey: Codable, Sendable { let key: String }
+
+/// What a notification carries: the project name and a deep link, never conversation text (KTD11).
+private struct PushPayload: Encodable { let title: String, url: String }
+
 /// A pane as the bridge sees it; the server adds the chat, which it reads off the main actor (KTD5).
 struct PhonePaneSnapshot: Sendable {
     var view: PhonePaneView
@@ -30,6 +37,7 @@ struct PhonePaneSnapshot: Sendable {
 @MainActor final class PhoneBridge {
     /// The wait before an Enter or a paste that follows a key, as `TerminalPaneView.submit` does (KTD7).
     private static let step: Duration = .milliseconds(100)
+    private static let log = Logger(subsystem: "Maestro", category: "Phone")
 
     private let store: ProjectStore
     private let tracker: AttentionTracker
@@ -38,11 +46,22 @@ struct PhonePaneSnapshot: Sendable {
     private let janitor: JanitorState
     private let commands: CommandBarState
     private unowned let window: MainWindowController
+    private let support: URL
+    /// Nil when the key pair could not be loaded; then the phone cannot subscribe.
+    private let push: WebPush?
+    private let throttle = PushThrottle()
+    private var loggedNoContact = false
 
     init(store: ProjectStore, tracker: AttentionTracker, sessions: SessionManager, info: ProjectInfoStore,
-         janitor: JanitorState, commands: CommandBarState, window: MainWindowController) {
+         janitor: JanitorState, commands: CommandBarState, window: MainWindowController, support: URL) {
         (self.store, self.tracker, self.sessions, self.info) = (store, tracker, sessions, info)
-        (self.janitor, self.commands, self.window) = (janitor, commands, window)
+        (self.janitor, self.commands, self.window, self.support) = (janitor, commands, window, support)
+        do {
+            push = try WebPush(supportFolder: support)
+        } catch {
+            push = nil
+            Self.log.error("Could not load the push key pair: \(error)")
+        }
     }
 
     /// Every known project, for the icons the server may hand out (KTD13).
@@ -51,6 +70,8 @@ struct PhonePaneSnapshot: Sendable {
     // MARK: Reading
 
     func home() -> PhoneHome {
+        // Every page of the open app asks this at least every 3 seconds, so it marks the app as open (KTD11).
+        throttle.phoneAsked()
         let groups = JanitorIssue.groups(janitor.issues ?? [])
         let issues = (groups.errors + groups.security).map { issue in
             let summary = janitor.summaries[issue.id]
@@ -69,6 +90,7 @@ struct PhonePaneSnapshot: Sendable {
 
     /// A pane at its place; 404 when the project does not run or the slot is empty.
     func pane(_ ref: PhonePaneRef) -> Result<PhonePaneSnapshot, PhoneReplyError> {
+        throttle.phoneAsked()
         guard let project = store.project(ref.project), let id = sessions.pane(at: ref.pane, in: ref.project) else {
             return .failure(PhoneReplyError(.error(404, "Deze pane draait niet")))
         }
@@ -166,6 +188,51 @@ struct PhonePaneSnapshot: Sendable {
         case .busy: return .error(409, "Dit issue wordt al geopend of gesloten")
         case .unknown(let reason): return .error(422, reason)
         case .folderGone: return .error(422, "De folder van dit issue bestaat niet")
+        }
+    }
+
+    // MARK: Notifications
+
+    func pushKey() -> PhoneReply {
+        guard let push else { return .error(503, "Meldingen zijn niet beschikbaar") }
+        return .ok(PhonePushKey(key: push.publicKey.base64EncodedString()))
+    }
+
+    /// Stores the subscription of the phone; only an https endpoint on a known push service is taken (KTD10).
+    func subscribe(_ subscription: PushSubscription) -> PhoneReply {
+        guard push != nil else { return .error(503, "Meldingen zijn niet beschikbaar") }
+        do {
+            try PushSubscriptions.add(subscription, in: support)
+            return .ok()
+        } catch WebPushError.invalidSubscription {
+            return .error(422, "Dit abonnement wordt niet aangenomen")
+        } catch {
+            Self.log.error("Could not store a push subscription: \(error)")
+            return .error(500, "Abonnement niet bewaard")
+        }
+    }
+
+    /// A Claude pane went from busy to waiting: notify the phone, unless `PushThrottle` holds it back (KTD11).
+    /// Sending runs in a task that the main actor never waits for.
+    func notifyWaiting(_ pane: PaneID) {
+        guard let push, let id = tracker.project(ofPane: pane), let project = store.project(id),
+              let view = sessions.panes(of: id).first(where: { $0.spec.pane == pane }),
+              let place = sessions.locate(view).map({ PhonePaneRef(project: $0.project, pane: $0.ref) }),
+              throttle.shouldNotify(place),
+              let payload = try? JSONEncoder().encode(PushPayload(
+                title: project.name, url: "/#/p/\(id.uuidString)/\(place.pane.kind.rawValue)/\(place.pane.index)"))
+        else { return }
+        Task { [weak self] in
+            do {
+                try await push.send(payload, topic: WebPush.topic(for: place))
+            } catch WebPushError.noContact {
+                // Once per run, so the log does not fill up while HP has not set it up.
+                guard self?.loggedNoContact == false else { return }
+                self?.loggedNoContact = true
+                Self.log.error("No push-contact in the support folder; notifications are not sent")
+            } catch {
+                Self.log.error("A push notification failed: \(String(describing: error), privacy: .public)")
+            }
         }
     }
 

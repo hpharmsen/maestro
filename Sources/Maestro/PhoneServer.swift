@@ -69,6 +69,9 @@ final class PhoneServer: HTTPHandler, Sendable {
         case ("POST", "/api/stop"): return await act(body) { (bridge, request: PhoneProjectRequest) in bridge.stop(request) }
         case ("POST", "/api/janitor/open"):
             return await act(body) { (bridge, request: PhoneJanitorOpenRequest) in bridge.openIssue(request) }
+        case ("GET", "/api/push/key"): return reply(await MainActor.run { [bridge] in bridge.pushKey() })
+        case ("POST", "/api/push/subscribe"):
+            return await act(body) { (bridge, request: PushSubscription) in bridge.subscribe(request) }
         case ("GET", let path) where path.hasPrefix("/icons/"): return icon(path)
         case ("GET", "/"): return file("index.html")
         case ("GET", let path): return file(String(path.dropFirst()))
