@@ -26,6 +26,8 @@ final class PhoneServer: HTTPHandler, Sendable {
     /// `MAESTRO_PORT` is set: loopback is a valid host and no Tailscale login is needed (KTD2).
     private let testRun: Bool
     private let webFolder: URL?
+    /// Where the files the phone sends go (`uploads/`).
+    private let support: URL
     private let icons: IconResolver
     private let bridge: PhoneBridge
     private let chats = ChatCache()
@@ -36,6 +38,7 @@ final class PhoneServer: HTTPHandler, Sendable {
         self.port = port
         self.testRun = testRun
         self.webFolder = webFolder
+        self.support = support
         self.bridge = bridge
         // Only `iconURL(for:)` is used; the server never searches.
         icons = IconResolver(iconsFolder: support.appendingPathComponent("icons")) { _ in Data() }
@@ -55,7 +58,7 @@ final class PhoneServer: HTTPHandler, Sendable {
         let verdict = check(request, method: method, bodyLength: declared)
         guard verdict == .allow else { return error(verdict.rawValue, "Geweigerd") }
         let body = method == "GET" ? Data() : try await request.bodyData
-        if body.count > PhoneRequestGuard.maxBodyLength { return error(413, "Te groot") }
+        if body.count > PhoneRequestGuard.bodyLimit(method: method, path: request.path) { return error(413, "Te groot") }
         switch (method, request.path) {
         case ("GET", "/api/home"):
             let (home, projects) = await MainActor.run { [bridge] in (bridge.home(), bridge.projectIDs) }
@@ -71,6 +74,7 @@ final class PhoneServer: HTTPHandler, Sendable {
         case ("POST", "/api/deactivate"):
             return await act(body) { (bridge, request: PhoneProjectRequest) in bridge.deactivate(request) }
         case ("POST", "/api/rename"): return await act(body) { (bridge, request: PhoneRenameRequest) in bridge.rename(request) }
+        case ("POST", "/api/upload"): return await upload(request, body)
         case ("POST", "/api/janitor/open"):
             return await act(body) { (bridge, request: PhoneJanitorOpenRequest) in bridge.openIssue(request) }
         case ("GET", "/api/push/key"): return reply(await MainActor.run { [bridge] in bridge.pushKey() })
@@ -87,7 +91,7 @@ final class PhoneServer: HTTPHandler, Sendable {
 
     private func check(_ request: HTTPRequest, method: String, bodyLength: Int) -> PhoneRequestGuard.Verdict {
         PhoneRequestGuard.check(
-            method: method, host: request.headers[.host], origin: request.headers[HTTPHeader("Origin")],
+            method: method, path: request.path, host: request.headers[.host], origin: request.headers[HTTPHeader("Origin")],
             contentType: request.headers[.contentType], bodyLength: bodyLength,
             login: request.headers[HTTPHeader("Tailscale-User-Login")], expectedLogin: state.withLock { $0.login },
             port: port, testRun: testRun)
@@ -122,6 +126,27 @@ final class PhoneServer: HTTPHandler, Sendable {
             }
             return json(snapshot.view)
         }
+    }
+
+    /// Stores the file the phone sent off the main actor, then lets the bridge put its path on the prompt of the pane;
+    /// a file the pane did not take is removed again.
+    private func upload(_ request: HTTPRequest, _ body: Data) async -> HTTPResponse {
+        let query = request.query
+        guard let project = query["project"].flatMap(UUID.init(uuidString:)),
+              let kind = query["column"].flatMap(PaneKind.init(rawValue:)),
+              let index = query["slot"].flatMap(Int.init),
+              let paneID = query["paneID"].map(PaneID.init) else { return error(400, "Onvolledige vraag") }
+        let ref = PhonePaneRef(project: project, pane: PaneRef(kind: kind, index: index))
+        let url: URL
+        do {
+            url = try PhoneUpload.store(body, name: query["name"] ?? "bestand", in: support.appendingPathComponent("uploads"))
+        } catch {
+            Self.log.error("Could not store an upload from the phone: \(error)")
+            return self.error(500, "Bestand niet bewaard")
+        }
+        let reply = await MainActor.run { [bridge] in bridge.attach(ref, paneID: paneID, path: url.path) }
+        if reply.status != 200 { try? FileManager.default.removeItem(at: url) }
+        return self.reply(reply)
     }
 
     /// Decodes the body off the main actor, then lets the bridge act in one turn of the main actor.

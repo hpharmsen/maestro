@@ -8,10 +8,18 @@ public enum PhoneRequestGuard {
     }
 
     public static let maxBodyLength = 64 * 1024
+    public static let maxUploadLength = 20 * 1024 * 1024
+
+    /// The body limit of a route: 20 MB for an upload, else 64 KB; the server checks the read body against it too.
+    public static func bodyLimit(method: String, path: String) -> Int {
+        isUpload(method: method, path: path) ? maxUploadLength : maxBodyLength
+    }
+
+    private static func isUpload(method: String, path: String) -> Bool { method.uppercased() == "POST" && path == "/api/upload" }
 
     /// Checks a request; in a test run loopback is the host and no login is needed.
     public static func check(
-        method: String, host: String?, origin: String?, contentType: String?, bodyLength: Int,
+        method: String, path: String, host: String?, origin: String?, contentType: String?, bodyLength: Int,
         login: String?, expectedLogin: String?, port: Int, testRun: Bool
     ) -> Verdict {
         guard let host = host?.lowercased() else { return .forbidden }
@@ -21,10 +29,11 @@ public enum PhoneRequestGuard {
         else { return .forbidden }
         if let origin, origin.lowercased() != ownOrigin { return .forbidden }
         if !testRun, expectedLogin == nil || login != expectedLogin { return .forbidden }
-        if bodyLength > maxBodyLength { return .payloadTooLarge }
+        if bodyLength > bodyLimit(method: method, path: path) { return .payloadTooLarge }
         let mediaType = contentType?.split(separator: ";", omittingEmptySubsequences: false).first
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-        if method.uppercased() != "GET", mediaType != "application/json" { return .unsupportedMediaType }
+        let required = isUpload(method: method, path: path) ? "application/octet-stream" : "application/json"
+        if method.uppercased() != "GET", mediaType != required { return .unsupportedMediaType }
         return .allow
     }
 
