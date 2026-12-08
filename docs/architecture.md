@@ -9,11 +9,11 @@ The project is a Swift package (`Package.swift`, swift-tools 6.2, Swift 6 langua
 | Target | Role | Tests |
 |---|---|---|
 | `MaestroCore` | All logic without UI | `swift test`, Swift Testing |
-| `Maestro` | The AppKit and SwiftUI app, on top of SwiftTerm `1.99.3` (exact pin) | Checked by hand in the built app |
+| `Maestro` | The AppKit and SwiftUI app, on top of SwiftTerm `1.99.3` and FlyingFox `0.27.1` (both exact pins) | Checked by hand in the built app |
 
-`scripts/build-app.sh` builds the release binary, puts it with `Support/Info.plist` and `Support/Fonts/` in `build/Maestro.app` and signs it ad hoc. `./runlocal.sh` builds and opens the app. `scripts/install-app.sh` builds and copies the app to `/Applications/Maestro.app`, which is what the Dock icon starts, and moves `build/Maestro.app` to the Trash so the installed app is the only binary.
+`scripts/build-app.sh` builds the release binary, puts it with `Support/Info.plist`, `Support/Fonts/` and `Support/Web/` in `build/Maestro.app` and signs it ad hoc. `./runlocal.sh` builds and opens the app. `scripts/install-app.sh` builds and copies the app to `/Applications/Maestro.app`, which is what the Dock icon starts, and moves `build/Maestro.app` to the Trash so the installed app is the only binary.
 
-The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its output in all icon sizes.
+The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its output in all icon sizes, and with the web folder as second argument it also writes the two icons of the web app, `Support/Web/icon-180.png` and `icon-512.png`.
 
 ### MaestroCore
 
@@ -39,7 +39,7 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 | `LocalhostGuesser.swift` | The local address of a project, from the port in its `runlocal.sh` |
 | `ProjectLinks.swift` | The live, localhost and git link: HP's own link per kind, else the one the app finds |
 | `WorkflowStep.swift` | The step in the hp workflow, from `docs/` and the worktrees |
-| `TranscriptReader.swift` | The last turns of the last Claude conversation of a project, or of the conversations of given sessions |
+| `TranscriptReader.swift` | The last turns of the last Claude conversation of a project, or of the conversations of given sessions; the chat of one session as `ChatMessage` (sender `user` or `claude`, text, time in ISO 8601), and `ChatCache`, the actor that keeps it per file with size and modification time |
 | `ProjectSummary.swift` | The summary file of a project and its fingerprint (per conversation its file and last message, and `HEAD`) |
 | `SummaryWriter.swift` | Decides whether a summary is needed, has `claude` write it and stores it; `LockedClaude`, the locked-down `claude` call |
 | `SummaryQueue.swift` | The projects that wait for a summary, one at a time |
@@ -49,12 +49,17 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 | `JanitorSummary.swift` | The summary of one issue: which issues need one, the input for the model, reading its answer, and the file `janitor-summaries.json` |
 | `IssueRouting.swift` | From an issue to its project or folder (`route`), and the command it puts ready |
 | `CommandBar.swift` | The command bar: from its text to buttons, the file `commands.txt`, and the Claude pane a button works on |
+| `ChoiceScreen.swift` | Reads a choice dialog from the screen rows of a Claude pane (question, options, the key of the free-text field, the trust dialog), its fingerprint, and `decide`: what a phone action does on the pane now |
+| `PhoneAPI.swift` | The JSON of the phone API: `PhonePaneRef`, the home page in its layers, `PhoneIssue` with its `security` flag, the pane view with chat, screen text or choice, and the bodies of the actions |
+| `PhoneRequestGuard.swift` | The gatekeeper of the phone server: host, origin, Tailscale login, body size and media type; HP's login from `tailscale status --json` |
+| `WebPush.swift` | Web push with CryptoKit: the VAPID key pair in `vapid.key`, the JWT, the aes128gcm encryption, sending with retries, the `Topic` of a pane; `PushSubscriptions`, the file `push-subscriptions.json` |
+| `PushThrottle.swift` | At most one notification per pane per minute, and none within 10 seconds of a request of the phone |
 
 ### Maestro
 
 | File | What it holds |
 |---|---|
-| `main.swift`, `AppDelegate.swift` | Start-up: store, first-start import, hook settings, events watcher, sound, and the summary round |
+| `main.swift`, `AppDelegate.swift` | Start-up: store, first-start import, hook settings, events watcher, sound and notification, the summary round, the phone server and keeping the Mac awake |
 | `MainWindowController.swift` | The window, the strip, the outer split with a split per column and the issue pane between them, the Janitor page, every user action including opening and closing an issue, a click on a button of the command bar and 'Afsluiten', the focus and the marks, the loop that keeps the selected project fresh and the round over the bar |
 | `PaneContainerView.swift` | Holds one terminal pane and draws its marks: focus border, dim layer, waiting border and the + and x buttons |
 | `IssuePaneView.swift` | One Janitor issue as its mail: a bar with the number, the project and a close button, and a web view without JavaScript whose links open in the default browser |
@@ -67,6 +72,8 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 | `TerminalPaneView.swift`, `TerminalTheme.swift` | A SwiftTerm view per pane with the bundled fonts; the shell column has the dark WezTerm colours, the Claude column a light palette |
 | `QuickOpenPanel.swift` | The Cmd+P finder as a sheet |
 | `MainMenu.swift` | All shortcuts as menu items |
+| `PhoneServer.swift` | The HTTP server of the phone on 127.0.0.1 (FlyingFox): the gatekeeper, the routes, the web files and icons from a fixed list, the chat read off the main actor, and the JSON of every answer |
+| `PhoneBridge.swift` | Answers the phone from the state of the app and does its actions on the main actor: home page, pane, send, choose, start, stop, open an issue, the push key and subscription, and the notification when a Claude starts waiting |
 
 ## From hook to tile
 
@@ -404,6 +411,61 @@ Janitor is HP's own tool that turns error mails and security findings into numbe
 - SwiftTerm sends keys straight to the process, so that Enter is caught with a local key monitor in `TerminalPaneView`.
 - Option composes characters as elsewhere on the Mac: Option+U and then E gives ë. It is Meta only on keys without text (arrows, Enter, Backspace), so Option+Left still moves a word back.
 
+## Phone access
+
+While Maestro runs, it serves a web app on `http://127.0.0.1:7766`. `tailscale serve` makes that `https://<mac>.<tailnet>.ts.net` for HP's devices in his tailnet, so HP can follow and answer his Claudes from his iPhone. What happens there happens in the same panes as on the Mac, and both stay live. What the screen and Tailscale really do is recorded above, in 'Choices on screen, as observed with Claude Code 2.1.319' and 'Phone access, as observed with Tailscale 1.106.3'; where this section and those differ, those win.
+
+```
+iPhone --https--> tailscale serve --http--> PhoneServer (127.0.0.1:7766) --one MainActor.run--> PhoneBridge
+                                                 |  gatekeeper, body, web files, icons, chat, JSON
+AppDelegate.applyNewEvents --busy to waiting--> PushThrottle --task--> WebPush --> web.push.apple.com --> iPhone
+```
+
+- **The server.** `PhoneServer` (FlyingFox) listens on 127.0.0.1 only, never on the local network. `AppDelegate` starts it in a detached task at launch and cancels it at quit. `MAESTRO_PORT` picks another port and marks a test run, so a run with `MAESTRO_SUPPORT` does not get in the way of HP's own Maestro. A port that cannot be bound logs an error and the app runs on without server. Maestro never sets up `tailscale serve` itself; tailscaled keeps that setting.
+- **The gatekeeper.** Every request goes through `PhoneRequestGuard.check` off the main actor, before anything else. The `Host` must end in `.ts.net`, and in a test run `127.0.0.1:<port>` is also allowed. An `Origin`, when sent, must be `https://<host>`. `Tailscale-User-Login` must be HP's login. The declared body is at most 64 KB, and a request other than `GET` must be `application/json`. Else the answer is 403, 413 or 415. Because `tailscale serve` passes the `Host` of the client unchanged, the login is the proof that a request came through Tailscale, not the host. Maestro looks HP's login up itself at the first request, from `tailscale status --json` (the `LoginName` of the own user), with the CLI at `/opt/homebrew/bin/tailscale` or else from a login shell, and remembers it. Until that works the server lets nothing in and asks again at the next request. A test run skips the login, so `curl` works. The server sends no CORS headers and does not handle `OPTIONS`. Every answer carries `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
+- **The API.** All JSON; an error is `{"error": "<text>"}`.
+
+  | Route | What |
+  |---|---|
+  | `GET /api/home` | Waiting panes (longest waiting first), running projects, other active projects (each with state, git dot and panes as tabs, Claudes first), inactive projects as names, the Janitor issues with their explanation and `security` flag, and the buttons of the command bar |
+  | `GET /api/pane?project=&column=&slot=` | The pane at that place with its `paneID` and `ready`: for Claude the chat and the choice on screen, for a shell the screen text; 404 when the slot is empty |
+  | `POST /api/send` | Text to a pane: `pane`, `paneID`, the `fingerprint` of the choice the phone showed (null without one), `text`, `submit` |
+  | `POST /api/choose` | An option of the choice on screen: `pane`, `paneID`, `fingerprint`, `index` |
+  | `POST /api/start`, `POST /api/stop` | Starts or stops a project: `project`. Stop is a plain stop, not 'Afsluiten' with `/clear` |
+  | `POST /api/janitor/open` | Opens an issue like a click on the Janitor page: `issue`; answers with the place of the Claude pane that got the command |
+  | `GET /api/push/key` | The public VAPID key, base64; 503 when the key pair could not be loaded |
+  | `POST /api/push/subscribe` | The `PushSubscription.toJSON()` of the phone; 422 for an endpoint that is not https on a known push service, or bad keys |
+  | `GET /icons/<project id>.png` | The icon of a known project only |
+  | `GET /` and the web files | `index.html`, `app.js`, `app.css`, `sw.js`, `manifest.webmanifest`, `icon-180.png`, `icon-512.png`, by name from a fixed list, never as a folder |
+
+- **The web app.** `Support/Web/` holds the seven files, without a framework or build step; `scripts/build-app.sh` copies them to `Contents/Resources/Web`. One page with hash routes: `#/` the home page, `#/p/<project>` a project (it opens on the pane that waits longest, else the first), `#/p/<project>/<column>/<slot>` a pane, `#/janitor` the issues in the groups Fouten and Security. A Claude pane shows the chat of its own conversation (the last 20 messages with Claude's interim texts, each cut at 4000 characters, from at most 4 MB read backwards), the choice as buttons, the commands of the command bar and a text field; a shell pane shows its screen text and a command line. Chat text, screen lines and project names come from repos and from Claude, so the app puts all data in with `textContent`, never `innerHTML`. The manifest makes it a home screen app named Maestro with the Maestro icon.
+- **Polling, no SSE or WebSocket.** The home page, a project and the Janitor page ask `/api/home` every 3 seconds, an open pane asks `/api/pane` and `/api/home` every 2 seconds, and only while the page is visible; at `visibilitychange` it asks at once. After two failed asks in a row the page shows 'Mac niet bereikbaar'. For one user polling costs nothing, and whether `tailscale serve` and a home screen app pass an open connection on well was never established.
+- **On the main actor only reading state and doing actions.** The handler reads the body and runs the gatekeeper off the main actor, makes one `MainActor.run` to `PhoneBridge` with `Sendable` values, and encodes the answer off the main actor again. `HTTPRequest` never enters the bridge. Icons, web files, chats and push do not touch the main actor: for a Claude pane the bridge gives only the folder and the conversation id, and the server reads the chat through `ChatCache` (an actor), which reads a file again only when its size or modification time changed. For the icons the server keeps a `Sendable` set of project ids, which the bridge refreshes at every `home` and `pane`. The explanation of a Janitor issue comes from what `JanitorState` already holds.
+- **A pane is project plus column plus slot, with the `PaneID` as the check (KTD4).** Slots shift when HP closes a pane on the Mac, and a restart gives a new `PaneID`. Every answer about a pane holds its current `paneID` and every action sends it back. When it no longer matches, the server answers 409 and the phone asks again; a text stays in its field. The deep link of a notification looks up project, column and slot again.
+- **An action reads pane and screen again, in one turn of the main actor (KTD7).** `PhoneBridge` reads the pane at the place and its live screen with `ChoiceScreen.read`, and `ChoiceScreen.decide` decides from the `paneID` then and now, the fingerprint then and the screen now, whether the pane has a session line, and its kind. Reading, deciding and sending keys happen without an `await` in between, so a late tap never confirms another screen. The rules:
+  - A shell takes text, typed with `\r` and without taking the focus. Text that starts with `/` counts as a command there too, and a shell refuses a command with 422.
+  - A Claude without session line, a trust dialog and a dialog shown as 'Beantwoord op de Mac' (several answers or several questions) take nothing: 422.
+  - A choice is picked with its digit key, which picks at once; a fingerprint that no longer matches is 409, and so is a choice when the screen shows none.
+  - Text that starts with `/` counts as a command. At an open choice a command is 409, because the Enter after it would confirm the selected option.
+  - Other text at an open choice goes into the free-text field: first its key, then after 100 ms the paste and its Enter. Each step reads the screen again and stops when the choice changed. A paste plus Enter straight into an open plan approval would approve the plan.
+  - Text without a choice is pasted with `SessionManager.send(_:to:submit:takeFocus:unless:)`, without taking the focus, so a pane the Mac shows keeps it. The Enter 100 ms later reads the screen once more and is not sent when a choice came up since.
+  - When HP has scrolled a Claude pane back on the Mac, the question is not on the live screen; the reader sees no choice and a pick gets 409.
+- **No actions on a project while it closes (KTD15).** `SessionManager` holds one waiting task per pane, and the one of 'Afsluiten' would be overwritten by the one of an issue. `MainWindowController.closing` holds the projects whose 'Afsluiten' runs, and the bridge answers `send`, `choose`, `janitor/open`, `start` and `stop` for such a project with 409.
+- **Start and an issue as on the Mac.** `start` and `janitor/open` call `select` and `openIssue` of `MainWindowController`, so the Mac switches along and an inactive project becomes active. They pass `alertWhenFolderGone: false`: the alert of a gone folder would block the main actor until someone clicks on the Mac, so the phone gets a 422 instead.
+- **Push.** When a Claude goes from busy to waiting, `AppDelegate.applyNewEvents` plays the Glass sound and then calls `PhoneBridge.notifyWaiting`. `PushThrottle` decides on the main actor: at most one notification per pane place per 60 seconds, and none while the phone asked anything in the last 10 seconds, for whichever pane. `WebPush` sends in a separate task that the main actor never waits for. The notification holds the project name and a deep link to the pane, never conversation text; the service worker shows it as 'Claude wacht op je' and a tap opens the app on that pane. `WebPush` is built on CryptoKit: VAPID as an ES256 JWT with the `mailto:` address from `push-contact`, and the aes128gcm encryption of RFC 8291. Headers `TTL: 300`, `Urgency: high`, and a `Topic` per pane place (24 bytes of SHA-256 over project, column and slot, as 32 characters of URL-safe base64), so the push service replaces an undelivered notification of the same pane with the newer one. A 404 or 410 removes the subscription; 429, 5xx and no answer get two more tries with a wait, then one ERROR line. Without `push-contact` nothing is sent and the bridge logs one ERROR per run. A subscription is only taken with an `https` endpoint on `web.push.apple.com`, `fcm.googleapis.com` or `*.push.services.mozilla.com`, because Maestro POSTs to it later; at most 10, and the same endpoint replaces the old one. On iOS notifications only work in the home screen app: its home page shows 'Meldingen aan', and a tap asks permission and sends the subscription.
+- **Keeping the Mac awake.** At launch `ProcessInfo.beginActivity(options: .idleSystemSleepDisabled)` keeps the Mac from sleeping by itself while Maestro runs, so the phone can reach it. The screen may still sleep. A closed lid makes a MacBook sleep anyway.
+- **The trust boundary.** Every device that reaches port 443 of the Mac in the tailnet with HP's login, and every process that runs as HP on the Mac, can reach the API. A process as HP could already type into those panes without this API. The host check keeps a page in a browser on the Mac out, because a browser always sends the name it connects to.
+- **Testing.** A test run with `MAESTRO_SUPPORT`, `MAESTRO_JANITOR` and `MAESTRO_PORT` answers `curl http://127.0.0.1:<port>/api/home` without login. Through Tailscale from the Mac itself MagicDNS does not resolve the name: `curl --resolve <name>:443:<tailscale ip of the Mac> https://<name>/`.
+
+### HP's one-time steps
+
+1. HTTPS certificates on in the Tailscale admin console (done).
+2. Check that the Mac is not shared and that the ACL lets only HP's own devices reach port 443 of the Mac.
+3. If needed `sudo tailscale set --operator=$USER`, then `tailscale serve --bg http://127.0.0.1:7766` (done).
+4. `tailscale serve status` shows the tailnet only, no Funnel, and the iPhone is logged in to Tailscale with the same account as the Mac.
+5. The file `push-contact` in the support folder with HP's `mailto:` address.
+6. On the iPhone open `https://<mac>.<tailnet>.ts.net` in Safari, add it to the home screen, open it from there and tap 'Meldingen aan'.
+
 ## Files on disk
 
 | Path | Content |
@@ -417,12 +479,15 @@ Janitor is HP's own tool that turns error mails and security findings into numbe
 | `~/Library/Application Support/Maestro/projects.corrupt.json` | An unreadable `projects.json`, set aside |
 | `~/Library/Application Support/Maestro/hooks.json` | The generated hook settings, rewritten at every start |
 | `~/Library/Application Support/Maestro/events` | The events file, emptied at every start; `tail -f` shows the hooks live |
+| `~/Library/Application Support/Maestro/vapid.key` | The private VAPID key of web push, raw P-256; made at the first start, mode 0600 |
+| `~/Library/Application Support/Maestro/push-subscriptions.json` | The push subscriptions of the phone, at most 10, one per endpoint; written with mode 0600 |
+| `~/Library/Application Support/Maestro/push-contact` | HP's `mailto:` address for the VAPID JWT, written by HP; without it no notification is sent. A file, because an app started from the Dock gets no environment variables |
 | User defaults `nl.harmsen.maestro` | Window frame (AppKit autosave) and the divider position per project (`divider.<uuid>`, a share of the width) |
 
-The environment variable `MAESTRO_SUPPORT` points the app at another folder instead of `~/Library/Application Support/Maestro`, for a test run that must not touch the real projects. `MAESTRO_JANITOR` does the same for the `janitor` CLI.
+The environment variable `MAESTRO_SUPPORT` points the app at another folder instead of `~/Library/Application Support/Maestro`, for a test run that must not touch the real projects. `MAESTRO_JANITOR` does the same for the `janitor` CLI. `MAESTRO_PORT` gives the phone server another port and makes it take requests from `127.0.0.1` without a Tailscale login.
 
 The first start (no `projects.json`) imports the projects from `~/.wezterm.lua` whose folder exists, as active tiles. After that the file always exists, so the import runs once.
 
 ## Logging
 
-Errors go to `os.Logger` with subsystem `Maestro`; a failed summary has the category `Summary`. Read them with `log stream --predicate 'subsystem == "Maestro"'`.
+Errors go to `os.Logger` with subsystem `Maestro`; a failed summary has the category `Summary`, the phone server and push the category `Phone`. Read them with `log stream --predicate 'subsystem == "Maestro"'`.
