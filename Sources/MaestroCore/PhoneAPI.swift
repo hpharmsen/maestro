@@ -198,24 +198,3 @@ public struct PhonePushKey: Codable, Hashable, Sendable {
 
     public init(key: String) { self.key = key }
 }
-
-/// Body of 'POST /api/push/subscribe', as the browser's 'PushSubscription.toJSON()' gives it.
-public struct PhonePushSubscription: Codable, Hashable, Sendable {
-    public struct Keys: Codable, Hashable, Sendable {
-        public var p256dh: String
-        public var auth: String
-
-        public init(p256dh: String, auth: String) {
-            self.p256dh = p256dh
-            self.auth = auth
-        }
-    }
-
-    public var endpoint: String
-    public var keys: Keys
-
-    public init(endpoint: String, keys: Keys) {
-        self.endpoint = endpoint
-        self.keys = keys
-    }
-}
