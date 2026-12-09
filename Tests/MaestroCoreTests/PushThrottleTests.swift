@@ -60,3 +60,11 @@ private func place(_ index: Int, _ kind: PaneKind = .claude) -> PhonePaneRef { P
     clock.advance(10)
     #expect(throttle.shouldNotify(place(0)))
 }
+
+@MainActor @Test func nothingIsSentWhileHPWorksOnTheMac() {
+    var inUse = true
+    let throttle = PushThrottle(now: { Clock().now }, macInUse: { inUse })
+    #expect(!throttle.shouldNotify(place(0)))
+    inUse = false
+    #expect(throttle.shouldNotify(place(0)))
+}

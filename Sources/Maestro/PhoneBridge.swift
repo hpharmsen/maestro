@@ -46,7 +46,7 @@ struct PhonePaneSnapshot: Sendable {
     private let support: URL
     /// Nil when the key pair could not be loaded; then the phone cannot subscribe.
     private let push: WebPush?
-    private let throttle = PushThrottle()
+    private let throttle = PushThrottle(macInUse: PhoneBridge.macInUse)
     private var loggedNoContact = false
 
     init(store: ProjectStore, tracker: AttentionTracker, sessions: SessionManager, info: ProjectInfoStore,
@@ -243,6 +243,13 @@ struct PhonePaneSnapshot: Sendable {
             Self.log.error("Could not store a push subscription: \(error)")
             return .error(500, "Abonnement niet bewaard")
         }
+    }
+
+    /// Whether HP is working in Maestro on the Mac: the app is in front and he used keyboard or mouse in the last 5 minutes.
+    /// `~0` is `kCGAnyInputEventType`; reading the idle time needs no permission.
+    private static func macInUse() -> Bool {
+        NSApp.isActive && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+            < PushThrottle.macIdle
     }
 
     /// A Claude pane went from busy to waiting: notify the phone, unless `PushThrottle` holds it back (KTD11).
