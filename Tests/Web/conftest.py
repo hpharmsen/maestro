@@ -15,7 +15,7 @@ PROJECT = {
     'state': 'idle',
     'panes': [{'ref': REF, 'state': 'idle'}, {'ref': CLAUDE_REF, 'state': 'idle'}],
 }
-HOME = {'running': [PROJECT], 'active': [], 'inactive': [], 'waiting': [], 'commands': []}
+HOME = {'running': [PROJECT], 'active': [], 'inactive': [], 'waiting': [], 'issues': [], 'commands': []}
 PANE = {'ready': True, 'screen': '$ ls\nREADME.md\n$ ', 'pane': {'project': 'p1', 'pane': REF}, 'paneID': 'id1'}
 CLAUDE_PANE = {'ready': True, 'chat': [], 'pane': {'project': 'p1', 'pane': CLAUDE_REF}, 'paneID': 'id2'}
 REPLIES: dict[str, dict] = {}  # a POST path to its fulfill arguments; tests monkeypatch it, default is 200 {'ok': True}

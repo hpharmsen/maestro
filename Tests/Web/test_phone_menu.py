@@ -54,3 +54,10 @@ def test_an_empty_name_posts_nothing(page: Page, posts):
     page.locator('.menu button', has_text='Hernoemen').click()
     page.wait_for_timeout(300)
     assert posts == []
+
+
+def test_a_tap_on_the_title_goes_back_to_the_projects(page: Page):
+    page.goto(f'{BASE}/#/p/p1/shell/0')
+    page.locator('.top h1', has_text='Proef').click()
+    expect(page).to_have_url(f'{BASE}/#/')
+    expect(page.locator('.top h1')).to_have_text('Maestro')

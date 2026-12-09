@@ -70,9 +70,11 @@ function marks(project) {
     project.gitDot ? el('span', { className: `dot git ${project.gitDot}` }) : null);
 }
 
+/** The title; with `back` the arrow and the title together are one link, so a tap on the title also goes back. */
 function heading(title, back, menu = null) {
-  return el('div', { className: 'top' }, back ? el('a', { className: 'back', href: back, text: '‹' }) : null,
-    el('h1', { text: title }), menu);
+  const h1 = el('h1', { text: title });
+  return el('div', { className: 'top' },
+    back ? el('a', { className: 'back', href: back }, el('span', { className: 'arrow', text: '‹' }), h1) : h1, menu);
 }
 
 /** A hamburger button with a list of [label, action] under it; a tap anywhere else closes it. */

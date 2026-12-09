@@ -65,8 +65,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 /* Header */
 .top { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 4px; }
-.top h1 { font-size: 20px; margin: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.back { font-size: 28px; line-height: 1; padding: 0 8px 4px 0; color: var(--accent); }
+.top h1 { font-size: 20px; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.back { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.back .arrow { font-size: 28px; line-height: 1; padding: 0 0 4px; color: var(--accent); }
 
 /* Project menu next to the title */
 .menu-wrap { position: relative; flex: none; }
