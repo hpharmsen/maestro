@@ -127,6 +127,7 @@ Known gaps:
 - **Escape during a turn fires no hook at all**, not even `idle_prompt` later. The tile stays busy until the next prompt in that pane.
 - `/compact` fires `PreCompact` and `PostCompact` but none of the hooks above, so the tile does not show busy while compacting.
 - The trust dialog of a folder Claude has not seen before fires no hooks.
+- **Work that Claude detaches from its session is invisible.** A script that starts a process with `nohup ... &` and returns (the research runner of the family tree project, which runs its own `claude -p` sessions for an hour) ends the turn: `Stop` fires with no `background_tasks`, and the tile shows waiting while the work runs on. That is correct for the Claude in the pane, and the hooks have no way to see the detached process. Left as is on 2026-12-09. If it bites, the light route is that the detached process reports itself: it inherits `MAESTRO_PANE` and `MAESTRO_EVENTS` from the pane, so it can append `<pane-id> busy` every 30 seconds and `<pane-id> waiting` at the end, which plays the sound and sends the push with no change in Maestro. A marker file in the project folder would instead give Maestro a second source of truth next to the hooks, a poll delay and a synthetic waiting transition of its own, so that route is not planned.
 
 ### The conversation of a pane, as observed with Claude Code 2.1.319
 
