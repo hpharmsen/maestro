@@ -41,7 +41,7 @@ meld dat. Nooit `--force`. Controleer daarna dat `git rev-parse HEAD` gelijk is 
 
 ## 5. Bouwen, installeren en controleren
 
-`scripts/install-app.sh`. Controleer daarna alle drie:
+`./publish.sh`. Het bumpt de versie, bouwt, installeert, commit de bump als `publish X.Y.Z`, tagt en pusht. Controleer daarna alle drie:
 
 | Check | Commando |
 |---|---|

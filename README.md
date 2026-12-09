@@ -33,7 +33,7 @@ It was built to replace a WezTerm setup with one workspace per project, where a 
 
 ```sh
 ./runlocal.sh             # build and open build/Maestro.app
-scripts/install-app.sh    # build and install in /Applications
+./publish.sh              # bump version, build, install in /Applications, commit, tag and push
 swift test                # run the tests of the logic
 ```
 
