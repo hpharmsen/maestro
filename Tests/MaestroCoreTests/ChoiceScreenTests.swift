@@ -414,3 +414,70 @@ func aShellTakesTextWhateverTheScreen(screen: ChoiceScreen.Reading) {
     #expect(ChoiceScreen.Action(text: "/usr/bin/true", in: .shell) == .text)
     #expect(ChoiceScreen.Action(text: "ja", in: .claude) == .text)
 }
+
+// MARK: - Settings panel
+
+// `/usage` as observed: the panel runs past the bottom of the screen, so its footer `Esc to cancel` is not there.
+private let usagePanel = rows("""
+     ▝▝   ▝▝   /private/tmp/demo-garden
+
+    \(rule(98, "▔")) You've used 92% of your 5-hour limit · resets 2:10pm (Europe/Madrid) ▔
+       Settings  Status   Config   Usage   Stats
+
+       Session
+
+       Total cost:            $0.0000
+
+       Current session
+       ██████████████████████████████████████████████▌    93% used
+       Resets 2:09pm (Europe/Madrid)
+
+    """)
+
+// `/status` opens the same panel on another tab, with its footer.
+private let statusPanel = rows("""
+    ❯ /status
+    \(rule(98, "▔")) ◐ medium · /effort ▔
+       Settings  Status   Config   Usage   Stats
+
+       Version:           2.1.319
+       Model:             opus (claude-opus-5-5)
+
+       Esc to cancel
+    """)
+
+@Test func theUsagePanelIsShownAsScreenText() {
+    #expect(ChoiceScreen.read(usagePanel) == .panel("""
+        Settings  Status   Config   Usage   Stats
+
+        Session
+
+        Total cost:            $0.0000
+
+        Current session
+        ██████████████████████████████████████████████▌    93% used
+        Resets 2:09pm (Europe/Madrid)
+        """))
+}
+
+@Test func theStatusPanelIsShownWithItsFooter() {
+    guard case .panel(let text) = ChoiceScreen.read(statusPanel) else { Issue.record("no panel"); return }
+    #expect(text.hasPrefix("Settings  Status"))
+    #expect(text.hasSuffix("Esc to cancel"))
+}
+
+@Test func aTabBarAboveThePromptIsNoPanel() {
+    #expect(ChoiceScreen.read(statusPanel + [rule(122), "❯ ", rule(122)]) == .nothing)
+}
+
+@Test func closingThePanelSendsEscape() {
+    let close = ChoiceScreen.panelChoice
+    #expect(close.labels == ["Sluiten"] && !close.freeText)
+    #expect(decide(shown: close.fingerprint, screen: ChoiceScreen.read(usagePanel), .choose(0)) == .keys("\u{1b}"))
+}
+
+@Test(arguments: [ChoiceScreen.Action.text, .command, .choose(1)])
+func anythingElseOnThePanelIsAConflict(action: ChoiceScreen.Action) {
+    #expect(decide(shown: ChoiceScreen.panelChoice.fingerprint, screen: ChoiceScreen.read(usagePanel), action) == .conflict)
+    #expect(decide(screen: ChoiceScreen.read(usagePanel), action) == .conflict)
+}

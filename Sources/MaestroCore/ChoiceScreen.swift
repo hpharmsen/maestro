@@ -12,7 +12,13 @@ public enum ChoiceScreen {
         /// A dialog the phone cannot answer, such as a question with check boxes.
         case answerOnMac
         case trustDialog
+        /// The settings panel of `/usage`, `/status` or `/config`: its screen text, with one button that closes it.
+        case panel(String)
     }
+
+    /// The one button of the settings panel; Esc closes it.
+    public static let panelChoice = PhoneChoice(question: "", labels: ["Sluiten"],
+                                                fingerprint: fingerprint(question: "panel", labels: ["Sluiten"]), freeText: false)
 
     /// What the phone asks for.
     public enum Action: Equatable, Sendable {
@@ -69,7 +75,7 @@ public enum ChoiceScreen {
         if kind == .shell { return action == .text ? .send : .refuse }
         guard hasSession else { return .refuse }
         switch screen {
-        case .trustDialog, .answerOnMac:
+        case .trustDialog, .answerOnMac, .panel:
             return .refuse
         case let .choice(choice, freeTextKey):
             guard fingerprintThen == choice.fingerprint else { return .conflict }
