@@ -106,11 +106,14 @@ public struct PhoneChoice: Codable, Hashable, Sendable {
     public var question: String
     public var labels: [String]
     public var fingerprint: String
+    /// Where a dialog of several questions is, such as "Vraag 1 van 2 · Pad"; nil for a single question.
+    public var step: String?
 
-    public init(question: String, labels: [String], fingerprint: String) {
+    public init(question: String, labels: [String], fingerprint: String, step: String? = nil) {
         self.question = question
         self.labels = labels
         self.fingerprint = fingerprint
+        self.step = step
     }
 }
 

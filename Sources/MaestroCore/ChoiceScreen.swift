@@ -7,9 +7,9 @@ public enum ChoiceScreen {
     /// What the screen of a Claude pane shows.
     public enum Reading: Equatable, Sendable {
         case nothing
-        /// Options the phone shows as buttons; `freeTextKey` moves the selection to the free-text field.
-        case choice(PhoneChoice, freeTextKey: String)
-        /// A dialog the phone cannot answer, such as several answers or several questions.
+        /// Options the phone shows as buttons; `freeTextKey` moves the selection to the free-text field, nil without one.
+        case choice(PhoneChoice, freeTextKey: String?)
+        /// A dialog the phone cannot answer, such as a question with check boxes.
         case answerOnMac
         case trustDialog
     }
@@ -42,7 +42,9 @@ public enum ChoiceScreen {
         let rows = screen.map { String($0.reversed().drop(while: \.isWhitespace).reversed()) }
         let trimmed = rows.map { $0.trimmingCharacters(in: .whitespaces) }
         if trimmed.contains(where: { $0.hasSuffix("Yes, I trust this folder") }) { return .trustDialog }
-        if trimmed.contains("Review your answers") && trimmed.contains(where: { $0.hasSuffix("Submit answers") }) { return .answerOnMac }
+        if let start = trimmed.lastIndex(of: "Review your answers") {
+            return review(Array(rows[start...]), bar: trimmed[..<start].last { $0.hasPrefix("←") } ?? "")
+        }
         if let footer = trimmed.lastIndex(where: { $0.hasPrefix("Enter to select") }) { return askUserQuestion(Array(rows[..<footer])) }
         if let line = rows.lastIndex(where: isSeparator) { return planApproval(Array(rows[line...])) }
         return .nothing
@@ -70,7 +72,7 @@ public enum ChoiceScreen {
         case let .choice(choice, freeTextKey):
             guard fingerprintThen == choice.fingerprint else { return .conflict }
             switch action {
-            case .text: return .freeText(key: freeTextKey)
+            case .text: return freeTextKey.map { .freeText(key: $0) } ?? .refuse
             case .command: return .conflict
             case let .choose(index): return choice.labels.indices.contains(index) ? .keys(keys(forOption: index)) : .refuse
             }
@@ -90,14 +92,47 @@ public enum ChoiceScreen {
         var described = false
     }
 
-    /// The rows above the `Enter to select` footer: a header row, the question, the options.
+    /// The rows above the `Enter to select` footer: a header row, the question, the options. With several questions
+    /// the header row is a tab bar, and the tab on screen is the first unanswered one: as text the bar does not show
+    /// which tab is active, only its colour does.
     private static func askUserQuestion(_ rows: [String]) -> Reading {
-        guard let header = rows.lastIndex(where: { row in ["☐", "☒", "←"].contains { row.trimmingCharacters(in: .whitespaces).hasPrefix($0) } }),
-              !rows[header].contains("Submit") else { return .answerOnMac }
+        guard let header = rows.lastIndex(where: { row in ["☐", "☒", "←"].contains { row.trimmingCharacters(in: .whitespaces).hasPrefix($0) } })
+        else { return .answerOnMac }
+        let tabs = rows[header].contains("Submit") ? tabs(rows[header]) : []
+        let step = tabs.firstIndex { !$0.answered }.map { "Vraag \($0 + 1) van \(tabs.count) · \(tabs[$0].header)" }
         let (question, options) = parse(rows[(header + 1)...])
         guard !options.contains(where: { $0.label.hasPrefix("[ ]") || $0.label.hasPrefix("[✔]") }),
               let free = options.firstIndex(where: { $0.label.hasPrefix("Type something") }) else { return .answerOnMac }
-        return choice(question, Array(options[..<free]), free: options[free])
+        return choice(question, Array(options[..<free]), free: options[free], step: step)
+    }
+
+    /// The review after the last of several questions: per question the header from the tab bar and the answer,
+    /// then `Submit answers` and `Cancel` without a free-text field.
+    private static func review(_ rows: [String], bar: String) -> Reading {
+        let trimmed = rows.map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let ready = trimmed.firstIndex(of: "Ready to submit your answers?") else { return .answerOnMac }
+        var answers: [String] = [], inAnswer = false
+        for row in trimmed[..<ready] where !row.isEmpty {
+            if row.hasPrefix("→") {
+                answers.append(row.dropFirst().trimmingCharacters(in: .whitespaces))
+                inAnswer = true
+            } else if row.hasPrefix("●") {
+                inAnswer = false
+            } else if inAnswer {
+                answers[answers.count - 1] += " " + row
+            }
+        }
+        let headers = tabs(bar).map(\.header)
+        guard !answers.isEmpty, headers.count == answers.count else { return .answerOnMac }
+        return choice(zip(headers, answers).map { "\($0): \($1)" }.joined(separator: "\n"), parse(rows[ready...]).options, free: nil)
+    }
+
+    /// The tabs of a tab bar such as `←  ☒ Groenten  ☐ Pad  ✔ Submit  →`, without `Submit`.
+    private static func tabs(_ bar: String) -> [(header: String, answered: Bool)] {
+        bar.split(separator: /\s{2,}/).compactMap { tab in
+            guard let mark = tab.first, mark == "☐" || mark == "☒" else { return nil }
+            return (tab.dropFirst().trimmingCharacters(in: .whitespaces), mark == "☒")
+        }
     }
 
     /// The rows from the last separator: the question that asks to proceed, then the options.
@@ -108,10 +143,12 @@ public enum ChoiceScreen {
         return choice(question, options.enumerated().filter { $0.offset != free }.map(\.element), free: options[free])
     }
 
-    private static func choice(_ question: String, _ buttons: [Option], free: Option) -> Reading {
-        guard !question.isEmpty, !buttons.isEmpty, (buttons + [free]).allSatisfy({ (1...9).contains($0.number) }) else { return .answerOnMac }
+    private static func choice(_ question: String, _ buttons: [Option], free: Option?, step: String? = nil) -> Reading {
+        guard !question.isEmpty, !buttons.isEmpty, (buttons + [free].compactMap { $0 }).allSatisfy({ (1...9).contains($0.number) })
+        else { return .answerOnMac }
         let labels = buttons.map(\.label)
-        return .choice(PhoneChoice(question: question, labels: labels, fingerprint: fingerprint(question: question, labels: labels)), freeTextKey: String(free.number))
+        return .choice(PhoneChoice(question: question, labels: labels, fingerprint: fingerprint(question: question, labels: labels), step: step),
+                       freeTextKey: free.map { String($0.number) })
     }
 
     /// Splits rows into the question above the first numbered option and the options. A row indented to the label

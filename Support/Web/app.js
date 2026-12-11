@@ -413,7 +413,9 @@ function choiceButtons(view) {
   const choice = view.choice;
   const question = choice.question ? el('div', { className: 'question', text: choice.question }) : null;
   if (!choice.labels.length) return [question, el('p', { className: 'muted', text: 'Beantwoord op de Mac' })];
-  return [question, ...choice.labels.map((label, index) => el('button', {
+  // Where HP is in a dialog of several questions (R164).
+  const step = choice.step ? el('div', { className: 'step muted', text: choice.step }) : null;
+  return [step, question, ...choice.labels.map((label, index) => el('button', {
     type: 'button', text: `${index + 1}. ${label}`, disabled: pending,
     onclick: () => act('/api/choose', { pane: view.pane, paneID: view.paneID, fingerprint: choice.fingerprint, index }),
   }))];
