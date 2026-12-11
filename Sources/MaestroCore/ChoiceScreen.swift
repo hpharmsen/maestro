@@ -103,7 +103,14 @@ public enum ChoiceScreen {
     private static func panel(_ rows: [String]) -> Reading {
         let rows = rows.reversed().drop { $0.isEmpty }.reversed()
         let indent = rows.filter { !$0.isEmpty }.map { $0.prefix(while: { $0 == " " }).count }.min() ?? 0
-        return .panel(rows.map { String($0.dropFirst(indent)) }.joined(separator: "\n"))
+        return .panel(rows.map { shortBar(String($0.dropFirst(indent))) }.joined(separator: "\n"))
+    }
+
+    /// A usage bar of 50 columns as one of 20, so its percentage fits on a phone: `███▌   7% used`.
+    private static func shortBar(_ row: String) -> String {
+        guard let match = row.wholeMatch(of: #/[█▏▎▍▌▋▊▉]*\s+(\d+)% used/#), let percent = Int(match.1) else { return row }
+        let bar = String(repeating: "█", count: min((percent + 2) / 5, 20))
+        return bar.padding(toLength: 20, withPad: " ", startingAt: 0) + "  \(percent)% used"
     }
 
     private struct Option {

@@ -455,9 +455,16 @@ private let statusPanel = rows("""
         Total cost:            $0.0000
 
         Current session
-        ██████████████████████████████████████████████▌    93% used
+        ███████████████████   93% used
         Resets 2:09pm (Europe/Madrid)
         """))
+}
+
+@Test(arguments: [("████████████████████                               40% used", "████████              40% used"),
+                  ("                                                   0% used", "                      0% used"),
+                  ("██████████████████████████████████████████████████ 100% used", "████████████████████  100% used")])
+func aUsageBarIsShortEnoughForAPhone(row: String, short: String) {
+    #expect(ChoiceScreen.read(["   Settings  Status   Config   Usage   Stats", "", "   " + row]) == .panel("Settings  Status   Config   Usage   Stats\n\n" + short))
 }
 
 @Test func theStatusPanelIsShownWithItsFooter() {
