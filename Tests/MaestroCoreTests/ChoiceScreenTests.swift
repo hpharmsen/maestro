@@ -165,6 +165,61 @@ private let reviewAnswers = rows("""
       2. Cancel
     """)
 
+/// Three single-select questions; `bar` is the tab bar, the first `☐` is the tab on screen.
+private func gardenTab(_ bar: String, _ question: String, _ options: [(String, String)]) -> [String] {
+    rows("""
+     > Stel drie vragen over de tuin
+    \(rule(122))
+    \(bar)
+
+    \(question)
+
+    ❯ 1. \(options[0].0)
+         \(options[0].1)
+      2. \(options[1].0)
+         \(options[1].1)
+      3. \(options[2].0)
+         \(options[2].1)
+      4. Type something.
+    \(rule(122))
+      5. Chat about this
+
+    Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+    """)
+}
+
+private let gardenFirst = gardenTab("←  ☐ Groenten  ☐ Pad  ☐ Hek  ✔ Submit  →", "Welke groente wil je zaaien?", [
+    ("Carrot", "Wortel: makkelijk te zaaien, oogst na zo'n 10 tot 12 weken."),
+    ("Leek", "Prei: winterhard, lange teelt, oogst tot diep in de winter."),
+    ("Kale", "Boerenkool: sterk en koudebestendig, wordt lekkerder na vorst."),
+])
+
+private let gardenSecond = gardenTab("←  ☒ Groenten  ☐ Pad  ☐ Hek  ✔ Submit  →", "Van welk materiaal moet het tuinpad worden?", [
+    ("Brick", "Baksteen: duurzaam en klassiek, wel meer werk om te leggen."),
+    ("Gravel", "Grind: goedkoop, snel aan te leggen en waterdoorlatend."),
+    ("Wood", "Hout: warme, natuurlijke uitstraling, vraagt wat onderhoud."),
+])
+
+private let gardenReview = rows("""
+     > Stel drie vragen over de tuin
+    \(rule(122))
+    ←  ☒ Groenten  ☒ Pad  ☒ Hek  ✔ Submit  →
+
+    Review your answers
+
+     ● Welke groente wil je zaaien?
+       → Snijbiet
+     ● Van welk materiaal moet het tuinpad worden?
+       → Gravel
+     ● Welke kleur moet het hek krijgen?
+       → Red
+
+    Ready to submit your answers?
+
+    ❯ 1. Submit answers
+      2. Cancel
+    """)
+
 private let prompt = rows("""
      > Maak een lijst van planten
      ⏺ Klaar: NOTES.md heeft vijf planten.
@@ -178,7 +233,7 @@ private let prompt = rows("""
 /// HP scrolled Claude on the Mac one step: the footer is replaced.
 private let askScrolled = Array(askColor().dropLast()) + ["Jump to bottom (click) ↓"]
 
-private func choice(_ reading: ChoiceScreen.Reading) -> (PhoneChoice, String)? {
+private func choice(_ reading: ChoiceScreen.Reading) -> (PhoneChoice, String?)? {
     if case let .choice(choice, key) = reading { (choice, key) } else { nil }
 }
 
@@ -188,6 +243,7 @@ private func choice(_ reading: ChoiceScreen.Reading) -> (PhoneChoice, String)? {
     let (found, key) = try #require(choice(ChoiceScreen.read(askColor())))
     #expect(found.question == "Welke kleur moet het tuinhek krijgen?")
     #expect(found.labels == ["Red", "Green", "Blue"])
+    #expect(found.step == nil)
     #expect(key == "4")
 }
 
@@ -223,8 +279,43 @@ func aNarrowerPaneGivesTheSameLabelsAndFingerprint(wide: [String], narrow: [Stri
     #expect(a.fingerprint == ChoiceScreen.fingerprint(question: a.question, labels: a.labels))
 }
 
-@Test(arguments: [multiQuestion, singleMultiSelect, reviewAnswers])
-func severalAnswersOrQuestionsGoToTheMac(screen: [String]) {
+@Test func aTabOfSeveralQuestionsIsAChoiceWithItsStep() throws {
+    let (first, key) = try #require(choice(ChoiceScreen.read(gardenFirst)))
+    #expect(first.question == "Welke groente wil je zaaien?")
+    #expect(first.labels == ["Carrot", "Leek", "Kale"])
+    #expect(first.step == "Vraag 1 van 3 · Groenten")
+    #expect(first.fingerprint == ChoiceScreen.fingerprint(question: first.question, labels: first.labels))
+    #expect(key == "4")
+    let (second, _) = try #require(choice(ChoiceScreen.read(gardenSecond)))
+    #expect(second.step == "Vraag 2 van 3 · Pad")
+    #expect(second.fingerprint != first.fingerprint)
+}
+
+@Test func theReviewIsAChoiceWithTheAnswersAndNoFreeText() throws {
+    let (review, key) = try #require(choice(ChoiceScreen.read(gardenReview)))
+    #expect(review.question == "Groenten: Snijbiet\nPad: Gravel\nHek: Red")
+    #expect(review.labels == ["Submit answers", "Cancel"])
+    #expect(key == nil)
+    let (older, _) = try #require(choice(ChoiceScreen.read(reviewAnswers)))
+    #expect(older.question == "Groenten: Carrot, Kale\nPad: Brick")
+}
+
+@Test func onTheReviewTextIsRefusedACommandConflictsAndADigitSubmits() throws {
+    let screen = ChoiceScreen.read(gardenReview)
+    let (review, _) = try #require(choice(screen))
+    #expect(decide(shown: review.fingerprint, screen: screen, .text) == .refuse)
+    #expect(decide(shown: review.fingerprint, screen: screen, .command) == .conflict)
+    #expect(decide(shown: review.fingerprint, screen: screen, .choose(0)) == .keys("1"))
+}
+
+@Test func textInATabGoesToItsFreeTextField() throws {
+    let screen = ChoiceScreen.read(gardenSecond)
+    let (tab, _) = try #require(choice(screen))
+    #expect(decide(shown: tab.fingerprint, screen: screen, .text) == .freeText(key: "4"))
+}
+
+@Test(arguments: [multiQuestion, singleMultiSelect])
+func checkBoxesGoToTheMac(screen: [String]) {
     #expect(ChoiceScreen.read(screen) == .answerOnMac)
 }
 
