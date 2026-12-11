@@ -147,7 +147,8 @@ public enum ChoiceScreen {
         guard !question.isEmpty, !buttons.isEmpty, (buttons + [free].compactMap { $0 }).allSatisfy({ (1...9).contains($0.number) })
         else { return .answerOnMac }
         let labels = buttons.map(\.label)
-        return .choice(PhoneChoice(question: question, labels: labels, fingerprint: fingerprint(question: question, labels: labels), step: step),
+        return .choice(PhoneChoice(question: question, labels: labels, fingerprint: fingerprint(question: question, labels: labels),
+                                   freeText: free != nil, step: step),
                        freeTextKey: free.map { String($0.number) })
     }
 
