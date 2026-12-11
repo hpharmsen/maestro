@@ -109,9 +109,9 @@ private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, inde
         try (JSONSerialization.jsonObject(with: JSONEncoder().encode(choice)) as? [String: Any]).map { Set($0.keys) }
     }
     let single = PhoneChoice(question: "Doorgaan?", labels: ["Ja"], fingerprint: "abc")
-    #expect(try keys(single) == ["question", "labels", "fingerprint"])
+    #expect(try keys(single) == ["question", "labels", "fingerprint", "freeText"])
     #expect(try keys(PhoneChoice(question: "Doorgaan?", labels: ["Ja"], fingerprint: "abc", step: "Vraag 1 van 2 · Pad"))
-        == ["question", "labels", "fingerprint", "step"])
+        == ["question", "labels", "fingerprint", "freeText", "step"])
 }
 
 @Test func chatMessageJsonHasTheSenderAndTheTimeAsInTheConversationFile() throws {

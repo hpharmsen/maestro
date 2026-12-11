@@ -284,6 +284,7 @@ func aNarrowerPaneGivesTheSameLabelsAndFingerprint(wide: [String], narrow: [Stri
     #expect(first.question == "Welke groente wil je zaaien?")
     #expect(first.labels == ["Carrot", "Leek", "Kale"])
     #expect(first.step == "Vraag 1 van 3 · Groenten")
+    #expect(first.freeText)
     #expect(first.fingerprint == ChoiceScreen.fingerprint(question: first.question, labels: first.labels))
     #expect(key == "4")
     let (second, _) = try #require(choice(ChoiceScreen.read(gardenSecond)))
@@ -296,6 +297,7 @@ func aNarrowerPaneGivesTheSameLabelsAndFingerprint(wide: [String], narrow: [Stri
     #expect(review.question == "Groenten: Snijbiet\nPad: Gravel\nHek: Red")
     #expect(review.labels == ["Submit answers", "Cancel"])
     #expect(key == nil)
+    #expect(!review.freeText)
     let (older, _) = try #require(choice(ChoiceScreen.read(reviewAnswers)))
     #expect(older.question == "Groenten: Carrot, Kale\nPad: Brick")
 }

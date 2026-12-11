@@ -24,3 +24,13 @@ def test_a_step_shows_above_the_question(page: Page, monkeypatch: pytest.MonkeyP
 def test_a_single_question_shows_no_step(page: Page, monkeypatch: pytest.MonkeyPatch):
     pane = open_pane(page, monkeypatch, QUESTION)
     expect(pane.locator('.choice .step')).to_have_count(0)
+
+
+def test_a_choice_without_free_text_has_no_text_field(page: Page, monkeypatch: pytest.MonkeyPatch):
+    pane = open_pane(page, monkeypatch, {**QUESTION, 'freeText': False})
+    expect(pane.locator('.composer textarea')).to_have_count(0)
+
+
+def test_a_choice_with_free_text_has_the_text_field(page: Page, monkeypatch: pytest.MonkeyPatch):
+    pane = open_pane(page, monkeypatch, {**QUESTION, 'freeText': True})
+    expect(pane.get_by_placeholder('Antwoord als tekst')).to_be_visible()
