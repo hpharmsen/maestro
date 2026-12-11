@@ -247,6 +247,52 @@ Ready to submit your answers?
 
 - `1` there submitted both answers in one go: one `busy` line.
 
+**Three single-select questions.** Recorded in a tmux pane of the same 122 by 42, with `capture-pane -e` for the colours, and with the `.jsonl` as proof of the answer. The dialog opens on the first tab, below the prompt that asked for it:
+
+```
+←  ☐ Groenten  ☐ Pad  ☐ Hek  ✔ Submit  →
+
+Welke groente wil je zaaien?
+
+❯ 1. Carrot
+     Wortel: makkelijk te zaaien, oogst na zo'n 10 tot 12 weken.
+  2. Leek
+     Prei: winterhard, lange teelt, oogst tot diep in de winter.
+  3. Kale
+     Boerenkool: sterk en koudebestendig, wordt lekkerder na vorst.
+  4. Type something.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+```
+
+- **The active tab shows only in colour**: ` ☐ Groenten ` has background 153 and foreground 16, the other tabs have none. As text the bar is the same on every tab; after `←` from `Hek` back to `Pad` it read `←  ☒ Groenten  ☒ Pad  ☐ Hek  ✔ Submit  →`, exactly as on `Hek`. Maestro reads text only and takes the first `☐` as the tab on screen, which holds as long as the dialog only goes forward.
+- A tab that was answered and is shown again marks its answer: `2. Gravel ✔`.
+- `4`, the paste `Snijbiet` and Enter 300 ms later answered the first tab with that text and moved to the next: `☒ Groenten`, `Pad` active. So the free-text field works in a tab as in a single question.
+- A digit in a tab that is not the last picks and moves on: `2` in `Pad` gave `☒ Pad` and the question of `Hek`. No event, as before.
+- The review has no footer; the screen ends at `2. Cancel`, and `✔ Submit` is the active tab. The answer typed as text shows as is:
+
+```
+←  ☒ Groenten  ☒ Pad  ☒ Hek  ✔ Submit  →
+
+Review your answers
+
+ ● Welke groente wil je zaaien?
+   → Snijbiet
+ ● Van welk materiaal moet het tuinpad worden?
+   → Gravel
+ ● Welke kleur moet het hek krijgen?
+   → Red
+
+Ready to submit your answers?
+
+❯ 1. Submit answers
+  2. Cancel
+```
+
+- `1` there gave one `tool_result` in the `.jsonl` with all three answers, `"Welke groente wil je zaaien?":"Snijbiet"` among them, so one `PostToolUse` and one `busy` line.
+
 **Plan approval.** Plan mode was reached with Shift+Tab (`ESC [ Z`), which cycles through bypass, auto, manual, accept edits and plan mode on the bottom row. The approval fills the screen; the plan sits in a box of its own between the two dotted lines, and a long plan scrolls inside that box (a `↓` at the right edge of its last row) while the question stays on screen. A plan of 60 bullets did not push the question off the 42 rows. The `ExitPlanMode` call was not in the `.jsonl` while the approval was open; the plan text is in `~/.claude/plans/<name>.md`, named on the bottom row.
 
 ```
@@ -281,7 +327,7 @@ Ready to submit your answers?
 
 So a choice read from the screen can be missing, or have no footer, while HP has scrolled Claude on the Mac; the reader sees no choice then, and a key sent then does not pick.
 
-Not observed: paste plus Enter in a multi-select or multi-question dialog, a permission prompt for a single tool (the panes run with `--dangerously-skip-permissions`), and a pane small enough that the approval question leaves the screen.
+Not observed: paste plus Enter in a multi-select question, a permission prompt for a single tool (the panes run with `--dangerously-skip-permissions`), and a pane small enough that the approval question leaves the screen.
 
 ### Phone access, as observed with Tailscale 1.106.3
 
@@ -450,7 +496,7 @@ AppDelegate.applyNewEvents --busy to waiting--> PushThrottle --task--> WebPush -
 - **A pane is project plus column plus slot, with the `PaneID` as the check (KTD4).** Slots shift when HP closes a pane on the Mac, and a restart gives a new `PaneID`. Every answer about a pane holds its current `paneID` and every action sends it back. When it no longer matches, the server answers 409 and the phone asks again; a text stays in its field. The deep link of a notification looks up project, column and slot again.
 - **An action reads pane and screen again, in one turn of the main actor (KTD7).** `PhoneBridge` reads the pane at the place and its live screen with `ChoiceScreen.read`, and `ChoiceScreen.decide` decides from the `paneID` then and now, the fingerprint then and the screen now, whether the pane has a session line, and its kind. Reading, deciding and sending keys happen without an `await` in between, so a late tap never confirms another screen. The rules:
   - A shell takes text, typed with `\r` and without taking the focus. A leading `/` means nothing there: `/usr/bin/true` is typed as a line.
-  - A Claude without session line, a trust dialog and a dialog shown as 'Beantwoord op de Mac' (several answers or several questions) take nothing: 422.
+  - A Claude without session line, a trust dialog and a dialog shown as 'Beantwoord op de Mac' (a question with check boxes) take nothing: 422.
   - A choice is picked with its digit key, which picks at once; a fingerprint that no longer matches is 409, and so is a choice when the screen shows none.
   - Text that starts with `/` counts as a command (`ChoiceScreen.Action(text:in:)`). At an open choice a command is 409, because the Enter after it would confirm the selected option.
   - Other text at an open choice goes into the free-text field: first its key, then after 100 ms the paste and its Enter. Each step reads the screen again and stops when the choice changed. A paste plus Enter straight into an open plan approval would approve the plan.
