@@ -304,7 +304,8 @@ function renderPane(current, view) {
   update('body', [view.ready, view.chat, view.screen], () => paneBody(claude, view));
   update('working', [claude && view.ready && tab && tab.state === 'busy'], () =>
     claude && view.ready && tab && tab.state === 'busy' ? [el('div', { className: 'working', text: 'Claude werkt...' })] : []);
-  update('choice', [view.ready && view.choice, pending], () => view.ready && view.choice ? choiceButtons(view) : []);
+  // A dialog the phone cannot answer comes with ready false and a choice without labels: 'Beantwoord op de Mac'.
+  update('choice', [view.choice, pending], () => view.choice ? choiceButtons(view) : []);
   update('commands', [claude && view.ready ? home.commands : [], pending], () =>
     claude && view.ready ? home.commands.flatMap(command => commandButton(current, view, command)) : []);
   update('composer', [claude, view.ready, Boolean(view.choice), view.paneID], () => composer(current, view, claude));
@@ -333,7 +334,7 @@ function isLight(hex) {
 
 /** Chat for Claude, screen text for a shell, or why the pane takes no input yet (R145, R158). */
 function paneBody(claude, view) {
-  if (!view.ready) return [el('p', { className: 'notice', text: 'Wacht op bevestiging op de Mac' })];
+  if (!view.ready && !view.choice) return [el('p', { className: 'notice', text: 'Wacht op bevestiging op de Mac' })];
   if (Array.isArray(view.chat)) {
     if (!view.chat.length) return [el('p', { className: 'notice', text: 'Nieuw gesprek' })];
     return [el('div', { className: 'chat' }, ...view.chat.map(message))];
