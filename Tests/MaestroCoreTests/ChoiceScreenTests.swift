@@ -302,6 +302,12 @@ func aNarrowerPaneGivesTheSameLabelsAndFingerprint(wide: [String], narrow: [Stri
     #expect(older.question == "Groenten: Carrot, Kale\nPad: Brick")
 }
 
+@Test func aReviewRowAboveALiveQuestionOrInTheChatIsNoReview() throws {
+    let (found, _) = try #require(choice(ChoiceScreen.read(Array(gardenReview.dropLast(2)) + askColor())))
+    #expect(found.question == "Welke kleur moet het tuinhek krijgen?")
+    #expect(ChoiceScreen.read([" ⏺ Het scherm heet zo:", "", "   Review your answers", ""] + prompt) == .nothing)
+}
+
 @Test func onTheReviewTextIsRefusedACommandConflictsAndADigitSubmits() throws {
     let screen = ChoiceScreen.read(gardenReview)
     let (review, _) = try #require(choice(screen))

@@ -42,7 +42,9 @@ public enum ChoiceScreen {
         let rows = screen.map { String($0.reversed().drop(while: \.isWhitespace).reversed()) }
         let trimmed = rows.map { $0.trimmingCharacters(in: .whitespaces) }
         if trimmed.contains(where: { $0.hasSuffix("Yes, I trust this folder") }) { return .trustDialog }
-        if let start = trimmed.lastIndex(of: "Review your answers") {
+        // Only a review that still ends the screen: not one above a live question, nor that line in the chat.
+        if let start = trimmed.lastIndex(of: "Review your answers"), trimmed[start...].contains("Ready to submit your answers?"),
+           !trimmed[start...].contains(where: { $0.hasPrefix("Enter to select") }) {
             return review(Array(rows[start...]), bar: trimmed[..<start].last { $0.hasPrefix("←") } ?? "")
         }
         if let footer = trimmed.lastIndex(where: { $0.hasPrefix("Enter to select") }) { return askUserQuestion(Array(rows[..<footer])) }
