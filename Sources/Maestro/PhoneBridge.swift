@@ -105,7 +105,11 @@ struct PhonePaneSnapshot: Sendable {
         // A choice without labels: the phone shows 'Beantwoord op de Mac' and takes no input.
         case .answerOnMac: view.choice = PhoneChoice(question: "", labels: [], fingerprint: "")
         // The phone takes no input there (R145).
-        case .trustDialog, .panel: break
+        case .trustDialog: break
+        // The screen text instead of the chat, which never holds the panel, and 'Sluiten' (Esc).
+        case .panel(let text):
+            (view.screen, view.choice) = (text, ChoiceScreen.panelChoice)
+            return .success(PhonePaneSnapshot(view: view))
         }
         return .success(PhonePaneSnapshot(view: view, conversation: session.map { (project.path, $0) }))
     }

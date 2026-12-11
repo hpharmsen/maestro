@@ -48,6 +48,11 @@ public enum ChoiceScreen {
         let rows = screen.map { String($0.reversed().drop(while: \.isWhitespace).reversed()) }
         let trimmed = rows.map { $0.trimmingCharacters(in: .whitespaces) }
         if trimmed.contains(where: { $0.hasSuffix("Yes, I trust this folder") }) { return .trustDialog }
+        // The tab bar of the settings panel, with no prompt below it: the panel is still open.
+        if let bar = trimmed.lastIndex(where: { $0.split(separator: " ") == ["Settings", "Status", "Config", "Usage", "Stats"] }),
+           !rows[bar...].contains(where: isSeparator) {
+            return panel(Array(rows[bar...]))
+        }
         // Only a review that still ends the screen: not one above a live question, nor that line in the chat.
         if let start = trimmed.lastIndex(of: "Review your answers"), trimmed[start...].contains("Ready to submit your answers?"),
            !trimmed[start...].contains(where: { $0.hasPrefix("Enter to select") }) {
@@ -75,8 +80,10 @@ public enum ChoiceScreen {
         if kind == .shell { return action == .text ? .send : .refuse }
         guard hasSession else { return .refuse }
         switch screen {
-        case .trustDialog, .answerOnMac, .panel:
+        case .trustDialog, .answerOnMac:
             return .refuse
+        case .panel:
+            return fingerprintThen == panelChoice.fingerprint && action == .choose(0) ? .keys("\u{1b}") : .conflict
         case let .choice(choice, freeTextKey):
             guard fingerprintThen == choice.fingerprint else { return .conflict }
             switch action {
@@ -91,6 +98,13 @@ public enum ChoiceScreen {
     }
 
     // MARK: - Layout
+
+    /// The rows of the panel without the indent they share and without blank rows at the end.
+    private static func panel(_ rows: [String]) -> Reading {
+        let rows = rows.reversed().drop { $0.isEmpty }.reversed()
+        let indent = rows.filter { !$0.isEmpty }.map { $0.prefix(while: { $0 == " " }).count }.min() ?? 0
+        return .panel(rows.map { String($0.dropFirst(indent)) }.joined(separator: "\n"))
+    }
 
     private struct Option {
         var number: Int
