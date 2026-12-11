@@ -104,6 +104,16 @@ private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, inde
     #expect(try roundTrip(screen) == screen)
 }
 
+@Test func aChoiceSendsItsStepOnlyWhenItHasOne() throws {
+    let keys = { (choice: PhoneChoice) in
+        try (JSONSerialization.jsonObject(with: JSONEncoder().encode(choice)) as? [String: Any]).map { Set($0.keys) }
+    }
+    let single = PhoneChoice(question: "Doorgaan?", labels: ["Ja"], fingerprint: "abc")
+    #expect(try keys(single) == ["question", "labels", "fingerprint", "freeText"])
+    #expect(try keys(PhoneChoice(question: "Doorgaan?", labels: ["Ja"], fingerprint: "abc", step: "Vraag 1 van 2 · Pad"))
+        == ["question", "labels", "fingerprint", "freeText", "step"])
+}
+
 @Test func chatMessageJsonHasTheSenderAndTheTimeAsInTheConversationFile() throws {
     let message = ChatMessage(sender: .user, text: "Hallo", time: "2026-12-08T09:15:00.000Z")
     let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(message)) as? [String: String]

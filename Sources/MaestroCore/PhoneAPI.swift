@@ -106,11 +106,17 @@ public struct PhoneChoice: Codable, Hashable, Sendable {
     public var question: String
     public var labels: [String]
     public var fingerprint: String
+    /// Whether the dialog takes an answer as text; the review of several questions does not.
+    public var freeText: Bool
+    /// Where a dialog of several questions is, such as "Vraag 1 van 2 · Pad"; nil for a single question.
+    public var step: String?
 
-    public init(question: String, labels: [String], fingerprint: String) {
+    public init(question: String, labels: [String], fingerprint: String, freeText: Bool = true, step: String? = nil) {
         self.question = question
         self.labels = labels
         self.fingerprint = fingerprint
+        self.freeText = freeText
+        self.step = step
     }
 }
 

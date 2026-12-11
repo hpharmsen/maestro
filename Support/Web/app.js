@@ -308,7 +308,7 @@ function renderPane(current, view) {
   update('choice', [view.choice, pending], () => view.choice ? choiceButtons(view) : []);
   update('commands', [claude && view.ready ? home.commands : [], pending], () =>
     claude && view.ready ? home.commands.flatMap(command => commandButton(current, view, command)) : []);
-  update('composer', [claude, view.ready, Boolean(view.choice), view.paneID], () => composer(current, view, claude));
+  update('composer', [claude, view.ready, view.choice ? view.choice.freeText : null, view.paneID], () => composer(current, view, claude));
   page.parts.status.textContent = note;
   // The view object of the last answer is what the controls send back.
   page.view = view;
@@ -413,7 +413,9 @@ function choiceButtons(view) {
   const choice = view.choice;
   const question = choice.question ? el('div', { className: 'question', text: choice.question }) : null;
   if (!choice.labels.length) return [question, el('p', { className: 'muted', text: 'Beantwoord op de Mac' })];
-  return [question, ...choice.labels.map((label, index) => el('button', {
+  // Where HP is in a dialog of several questions (R164).
+  const step = choice.step ? el('div', { className: 'step muted', text: choice.step }) : null;
+  return [step, question, ...choice.labels.map((label, index) => el('button', {
     type: 'button', text: `${index + 1}. ${label}`, disabled: pending,
     onclick: () => act('/api/choose', { pane: view.pane, paneID: view.paneID, fingerprint: choice.fingerprint, index }),
   }))];
@@ -421,7 +423,8 @@ function choiceButtons(view) {
 
 /** The input field: text for Claude ('Antwoord als tekst' with a choice on screen, R148), a command line for a shell. */
 function composer(current, view, claude) {
-  if (!view.ready) return [];
+  // The review of several questions takes no text (R168).
+  if (!view.ready || view.choice?.freeText === false) return [];
   const label = claude ? (view.choice ? 'Antwoord als tekst' : 'Bericht aan Claude') : 'Commando';
   const field = claude
     ? el('textarea', { rows: 2, placeholder: label, ariaLabel: label, value: drafts.get(current.key) || '' })

@@ -161,6 +161,7 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
   padding: 8px 0 calc(env(safe-area-inset-bottom) + 8px); border-top: 1px solid var(--line);
 }
 .choice { margin-bottom: 8px; }
+.choice .step { font-size: 14px; margin-bottom: 2px; }
 .choice .question { white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 600; margin-bottom: 6px; }
 .choice button {
   display: block; width: 100%; text-align: left; margin: 6px 0; padding: 10px 12px;
