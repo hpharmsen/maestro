@@ -106,6 +106,10 @@ struct PhonePaneSnapshot: Sendable {
         case .answerOnMac: view.choice = PhoneChoice(question: "", labels: [], fingerprint: "")
         // The phone takes no input there (R145).
         case .trustDialog: break
+        // The screen text instead of the chat, which never holds the panel, and 'Sluiten' (Esc).
+        case .panel(let text):
+            (view.screen, view.choice) = (text, ChoiceScreen.panelChoice)
+            return .success(PhonePaneSnapshot(view: view))
         }
         return .success(PhonePaneSnapshot(view: view, conversation: session.map { (project.path, $0) }))
     }
@@ -312,7 +316,7 @@ struct PhonePaneSnapshot: Sendable {
             switch ChoiceScreen.read(sessions.screen(of: pane)?.lines ?? []) {
             case .choice(let choice, _): choice.fingerprint == fingerprint
             case .answerOnMac: allowAnswered
-            case .nothing, .trustDialog: false
+            case .nothing, .trustDialog, .panel: false
             }
         }
         Task { [sessions] in
