@@ -81,7 +81,10 @@ import os
         return (bar[(index + 1)...] + bar[..<index]).first { status(of: $0) == .running }
     }
 
-    public var inactiveProjects: [Project] { projects.filter { status(of: $0.id) == .inactive } }
+    /// Inactive projects in the same order as the bar: alphabetical by name.
+    public var inactiveProjects: [Project] {
+        projects.filter { status(of: $0.id) == .inactive }.sorted(by: Project.barOrder)
+    }
 
     /// Status of a project; an unknown project is inactive.
     public func status(of id: Project.ID) -> ProjectStatus {

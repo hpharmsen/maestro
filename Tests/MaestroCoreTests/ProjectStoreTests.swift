@@ -168,6 +168,12 @@ private func tempFileURL() -> URL {
     #expect(store.status(of: projects[0].id) == .inactive)
 }
 
+@MainActor @Test func inactiveListIsAlphabetical() {
+    let (store, projects) = makeStore("zulu", "Alpha", "mike")
+    projects.forEach { store.setStatus(.inactive, for: $0.id) }
+    #expect(store.inactiveProjects.map(\.name) == ["Alpha", "mike", "zulu"])
+}
+
 @MainActor @Test func inactiveStatusSurvivesReload() {
     let url = tempFileURL()
     let (store, projects) = makeStore("a", "b", at: url)
