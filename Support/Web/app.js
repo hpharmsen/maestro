@@ -557,7 +557,7 @@ if (canPush) {
 
 // Janitor
 
-const opening = new Set(); // issues that are being opened
+const opening = new Set(); // issues that are being opened or closed
 
 function renderJanitor() {
   // Two groups like the Janitor page on the Mac; 'security' is read when the Mac sends it.
@@ -577,11 +577,34 @@ function group(title, kind, issues, empty) {
   ];
 }
 
+/** Like a row on the Mac: number, severity, place, status, time and close button, then what is wrong and what to do. */
 function issueRow(issue) {
-  const name = issue.project ? projectName(issue.project) : '';
-  return el('button', { className: 'issue', type: 'button', disabled: opening.has(issue.id), onclick: () => openIssue(issue) },
-    el('div', { className: 'facts', text: [`#${issue.id}`, name, opening.has(issue.id) ? 'Openen...' : ''].filter(Boolean).join('  ') }),
-    el('div', { className: 'explanation', text: issue.explanation || issue.subject }));
+  const busy = opening.has(issue.id);
+  return el('div', { className: `issue${busy ? ' busy' : ''}` },
+    el('button', { className: 'open', type: 'button', disabled: busy, onclick: () => openIssue(issue) },
+      el('div', { className: 'facts' },
+        el('span', { className: 'number', text: `#${issue.id}` }),
+        issue.severity ? el('span', { className: `severity ${issue.severity}`, text: issue.severity.toUpperCase() }) : null,
+        // A path loses its start when it does not fit, like on the Mac; the bdi keeps its own order.
+        el('span', { className: `place${issue.security ? ' path' : ''}` }, el('bdi', { text: issue.place })),
+        el('span', { className: `status${issue.status === 'awaiting-user' ? ' waiting' : ''}`, text: issue.status }),
+        el('span', { className: 'updated', text: issue.updated })),
+      el('div', { className: 'description', text: issue.description }),
+      issue.action ? el('div', { className: 'action' }, el('span', { text: '→' }), el('span', { text: issue.action })) : null),
+    busy ? el('span', { className: 'close' }, el('span', { className: 'spinner' }))
+      : el('button', { className: 'close', type: 'button', text: '⊗', ariaLabel: `Issue ${issue.id} sluiten`,
+        onclick: () => closeIssue(issue) }));
+}
+
+/** Closes the issue in Janitor after a yes, like the cross on the Mac, and shows the list without it (R97). */
+async function closeIssue(issue) {
+  if (!confirm(`Issue #${issue.id} sluiten?`)) return;
+  opening.add(issue.id);
+  renderJanitor();
+  const result = await post('/api/janitor/close', { issue: issue.id });
+  opening.delete(issue.id);
+  if (!result.ok) alert(errorText(result));
+  refresh();
 }
 
 /** Opens the issue like the Mac, with '/janitor <nr> ' ready in the Claude pane, and shows that pane (R156). */

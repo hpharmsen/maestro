@@ -10,6 +10,9 @@
   --purple: #8250df;
   --orange: #bc4c00;
   --yellow: #d4a72c;
+  --teal: #0f766e;
+  --high: #bc4c00;
+  --medium: #9a6700;
   color-scheme: light dark;
 }
 
@@ -24,6 +27,9 @@
     --hp: #1f3a5a;
     --red: #f85149;
     --purple: #a371f7;
+    --teal: #35c2b1;
+    --high: #f0883e;
+    --medium: #d29922;
   }
 }
 
@@ -190,6 +196,22 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 .group-title strong { font-size: 17px; }
 .group-title.errors strong { color: var(--red); }
 .group-title.security strong { color: var(--purple); }
-.issue { display: block; width: 100%; text-align: left; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: none; }
-.issue .facts { font-weight: 600; }
-.issue .explanation { white-space: pre-line; overflow-wrap: anywhere; margin-top: 3px; }
+/* Like a row on the Janitor page of the Mac; the close button sits over the end of the facts line. */
+.issue { position: relative; border-bottom: 1px solid var(--line); }
+.issue.busy { opacity: 0.5; }
+.issue .open { display: block; width: 100%; text-align: left; padding: 10px 0; border: 0; background: none; }
+.issue .open:disabled { opacity: 1; }
+.issue .close { position: absolute; top: 0; right: -10px; display: grid; place-items: center; width: 44px; height: 44px;
+  border: 0; background: none; color: var(--muted); font-size: 20px; }
+.issue .facts { display: flex; align-items: baseline; gap: 8px; padding-right: 30px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.issue .number { font-size: 15px; font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+.issue .place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 600; color: var(--teal); }
+.issue .place.path { direction: rtl; text-align: left; }
+.issue .status.waiting { color: var(--accent); }
+.issue .severity { padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted);
+  background: color-mix(in srgb, currentColor 14%, transparent); }
+.issue .severity.critical { color: var(--red); }
+.issue .severity.high { color: var(--high); }
+.issue .severity.medium { color: var(--medium); }
+.issue .description { overflow-wrap: anywhere; margin-top: 5px; }
+.issue .action { display: flex; gap: 6px; margin-top: 5px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }

@@ -73,10 +73,12 @@ struct PhonePaneSnapshot: Sendable {
         let issues = (groups.errors + groups.security).map { issue in
             let summary = janitor.summaries[issue.id]
             let project: Project.ID? = if case .project(let found) = issue.route(in: store.projects) { found.id } else { nil }
-            // What the Janitor page shows: the summary and what HP has to do, once they are made (R155).
-            let explanation = [summary?.description, summary?.action].compactMap { $0 }.filter { !$0.isEmpty }
-            return PhoneIssue(id: issue.id, project: project, subject: issue.shortDescription,
-                              explanation: explanation.joined(separator: "\n"), security: issue.isSecurity)
+            // What the Janitor page shows, with the subject until the summary is made (R155).
+            return PhoneIssue(id: issue.id, project: project, place: issue.place,
+                              severity: issue.isSecurity ? issue.severity : "", status: issue.status,
+                              updated: JanitorPageView.updatedText(issue.updated),
+                              description: summary?.description ?? issue.shortDescription,
+                              action: summary?.action ?? "", security: issue.isSecurity)
         }
         return PhoneHome(projects: store.projects, status: store.status(of:), waiting: tracker.waitingPanes(),
                          issues: issues, commands: CommandBar.parse(commands.text)) { [self] project in
@@ -226,6 +228,16 @@ struct PhonePaneSnapshot: Sendable {
         case .unknown(let reason): return .error(422, reason)
         case .folderGone: return .error(422, "De folder van dit issue bestaat niet")
         }
+    }
+
+    /// Closes an issue like the cross on the Janitor page and answers once the list is read again (R97).
+    func closeIssue(_ request: PhoneJanitorOpenRequest) async -> PhoneReply {
+        guard janitor.issues?.contains(where: { $0.id == request.issue }) == true else { return .error(404, "Onbekend issue") }
+        guard janitor.begin(request.issue) else { return .error(409, "Dit issue wordt al geopend of gesloten") }
+        let outcome = await janitor.closeIssue(request.issue)
+        janitor.end(request.issue)
+        await janitor.load()
+        return outcome.closed ? .ok() : .error(422, outcome.message ?? outcome.error)
     }
 
     // MARK: Notifications

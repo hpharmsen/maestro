@@ -77,6 +77,11 @@ final class PhoneServer: HTTPHandler, Sendable {
         case ("POST", "/api/upload"): return await upload(request, body)
         case ("POST", "/api/janitor/open"):
             return await act(body) { (bridge, request: PhoneJanitorOpenRequest) in bridge.openIssue(request) }
+        case ("POST", "/api/janitor/close"):
+            guard let request = try? JSONDecoder().decode(PhoneJanitorOpenRequest.self, from: body) else {
+                return error(400, "Onleesbare vraag")
+            }
+            return reply(await bridge.closeIssue(request))
         case ("GET", "/api/push/key"): return reply(await MainActor.run { [bridge] in bridge.pushKey() })
         case ("POST", "/api/push/subscribe"):
             return await act(body) { (bridge, request: PushSubscription) in bridge.subscribe(request) }

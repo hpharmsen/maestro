@@ -284,17 +284,12 @@ struct JanitorPageView: View {
         private var facts: some View {
             HStack(alignment: .center, spacing: 8) {
                 Text("#\(issue.id)").monospacedDigit().font(Self.titleFont).foregroundStyle(.primary)
-                if issue.isSecurity {
-                    if !issue.severity.isEmpty { severity }
-                    // Where the finding is, else the project.
-                    Text(issue.findingPath.isEmpty ? issue.project : Self.tail(of: issue.findingPath))
-                        .font(Self.titleFont)
-                        .foregroundStyle(JanitorPageView.teal)
-                        .truncationMode(.head)
-                        .help(issue.findingPath)
-                } else {
-                    Text(issue.project).font(Self.titleFont).foregroundStyle(JanitorPageView.teal)
-                }
+                if issue.isSecurity && !issue.severity.isEmpty { severity }
+                Text(issue.place)
+                    .font(Self.titleFont)
+                    .foregroundStyle(JanitorPageView.teal)
+                    .truncationMode(.head)
+                    .help(issue.findingPath)
                 Spacer(minLength: 12)
                 // 'awaiting-user' waits for HP, so it stands out from 'open'.
                 Text(issue.status)
@@ -333,11 +328,6 @@ struct JanitorPageView: View {
                 .padding(.vertical, 1.5)
                 .background(Capsule().fill(color.opacity(0.14)))
                 .fixedSize()
-        }
-
-        /// The last two parts of a path, enough to recognise the file on one line.
-        private static func tail(of path: String) -> String {
-            path.split(separator: "/").suffix(2).joined(separator: "/")
         }
 
         private static func color(ofSeverity severity: String) -> Color {

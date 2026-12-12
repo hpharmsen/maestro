@@ -55,21 +55,28 @@ public struct PhoneWaitingPane: Codable, Hashable, Sendable {
     public var projectName: String
 }
 
-/// A Janitor issue with its explanation.
+/// A Janitor issue with the facts and the two layers of its row on the Janitor page of the Mac.
 public struct PhoneIssue: Codable, Hashable, Sendable {
     public var id: String
     public var project: Project.ID?
-    public var subject: String
-    public var explanation: String
+    /// The name after the number: the project, or where the finding is.
+    public var place: String
+    /// Only filled for a security issue.
+    public var severity: String
+    public var status: String
+    /// When the issue last changed, as the Mac page shows it.
+    public var updated: String
+    /// What is wrong: the summary, else the subject.
+    public var description: String
+    /// What HP has to do, or empty.
+    public var action: String
     /// In the group 'Security' of the Janitor page, else in 'Fouten'.
     public var security: Bool
 
-    public init(id: String, project: Project.ID?, subject: String, explanation: String, security: Bool = false) {
-        self.id = id
-        self.project = project
-        self.subject = subject
-        self.explanation = explanation
-        self.security = security
+    public init(id: String, project: Project.ID?, place: String = "", severity: String = "", status: String = "",
+                updated: String = "", description: String, action: String = "", security: Bool = false) {
+        (self.id, self.project, self.place, self.severity, self.status) = (id, project, place, severity, status)
+        (self.updated, self.description, self.action, self.security) = (updated, description, action, security)
     }
 }
 
@@ -190,7 +197,7 @@ public struct PhoneRenameRequest: Codable, Hashable, Sendable {
     }
 }
 
-/// Body of 'POST /api/janitor/open'.
+/// Body of 'POST /api/janitor/open' and '/api/janitor/close'.
 public struct PhoneJanitorOpenRequest: Codable, Hashable, Sendable {
     public var issue: String
 

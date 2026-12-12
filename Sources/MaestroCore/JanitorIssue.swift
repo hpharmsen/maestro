@@ -48,6 +48,11 @@ public struct JanitorIssue: Codable, Equatable, Sendable, Identifiable {
     /// Whether the issue belongs in the group 'Security'; every other source belongs in 'Fouten'.
     public var isSecurity: Bool { source == "security" }
 
+    /// The name after the number on the Janitor page: for a finding the last two parts of its path, else the project.
+    public var place: String {
+        isSecurity && !findingPath.isEmpty ? findingPath.split(separator: "/").suffix(2).joined(separator: "/") : project
+    }
+
     /// The subject on one line, without its `[ERROR] <project>:`, `[security] <severity>:` or `[backup] <severity>:`.
     public var shortDescription: String {
         let line = subject.split(whereSeparator: \.isWhitespace).joined(separator: " ")
