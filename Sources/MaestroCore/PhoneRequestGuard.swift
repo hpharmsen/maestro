@@ -9,10 +9,16 @@ public enum PhoneRequestGuard {
 
     public static let maxBodyLength = 64 * 1024
     public static let maxUploadLength = 20 * 1024 * 1024
+    public static let maxSaveLength = 2 * 1024 * 1024
 
-    /// The body limit of a route: 20 MB for an upload, else 64 KB; the server checks the read body against it too.
+    /// The body limit of a route: 20 MB for an upload, 2 MB for saving a file, else 64 KB; the server checks the read body against it too.
     public static func bodyLimit(method: String, path: String) -> Int {
-        isUpload(method: method, path: path) ? maxUploadLength : maxBodyLength
+        guard method.uppercased() == "POST" else { return maxBodyLength }
+        return switch path {
+        case "/api/upload": maxUploadLength
+        case "/api/file/save": maxSaveLength
+        default: maxBodyLength
+        }
     }
 
     private static func isUpload(method: String, path: String) -> Bool { method.uppercased() == "POST" && path == "/api/upload" }
