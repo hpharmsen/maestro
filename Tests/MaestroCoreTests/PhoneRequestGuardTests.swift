@@ -134,3 +134,16 @@ private let statusJSON = """
     let empty = #"{"Self": {"UserID": 1}, "User": {"1": {"LoginName": ""}}}"#
     #expect(PhoneRequestGuard.ownLogin(fromStatus: Data(empty.utf8)) == nil)
 }
+
+// MARK: saving a file
+
+@Test func saveTakesJsonUpTo2Megabytes() {
+    let save = "/api/file/save"
+    #expect(check(path: save, bodyLength: 1536 * 1024) == .allow)
+    #expect(check(path: save, bodyLength: 2560 * 1024) == .payloadTooLarge)
+    #expect(check(path: save, contentType: "application/octet-stream", bodyLength: 20) == .unsupportedMediaType)
+    #expect(check(bodyLength: 100 * 1024) == .payloadTooLarge)
+    #expect(check(path: "/api/upload", contentType: "application/octet-stream", bodyLength: 5 * 1024 * 1024) == .allow)
+    #expect(PhoneRequestGuard.bodyLimit(method: "POST", path: save) == 2 * 1024 * 1024)
+    #expect(PhoneRequestGuard.bodyLimit(method: "GET", path: save) == 64 * 1024)
+}
