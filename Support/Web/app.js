@@ -43,6 +43,15 @@ function paneHash(project, ref) {
   return `#/p/${encodeURIComponent(project)}/${ref.kind}/${ref.index}`;
 }
 
+/** The hash of a folder or file in the tab Bestanden; each part of the path is encoded on its own. */
+function filesHash(project, path) {
+  return `#/p/${encodeURIComponent(project)}/files${path ? '/' + path.split('/').map(encodeURIComponent).join('/') : ''}`;
+}
+
+function parentPath(path) {
+  return path.split('/').slice(0, -1).join('/');
+}
+
 function initials(name) {
   return name.split(/[\s_-]+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('');
 }
@@ -151,6 +160,8 @@ function route() {
     if ((parts[2] === 'claude' || parts[2] === 'shell') && Number.isInteger(index) && index >= 0) {
       return { name: 'pane', project: parts[1], kind: parts[2], index, key: `pane/${parts[1]}/${parts[2]}/${index}` };
     }
+    // One key for every path, so another path refills the parts instead of building the page again (KTD11).
+    if (parts[2] === 'files') return { name: 'files', project: parts[1], path: parts.slice(3).join('/'), key: `files/${parts[1]}` };
     return { name: 'project', project: parts[1], key: `project/${parts[1]}` };
   }
   return { name: 'home', key: 'home' };
@@ -168,8 +179,10 @@ async function refresh() {
     if (ask === generation) failures++;
   }
   if (ask !== generation) return;
-  offline.hidden = failures < 2;
-  if (document.visibilityState === 'visible') timer = setTimeout(refresh, current.name === 'pane' ? PANE_EVERY : HOME_EVERY);
+  // The files route does not ask again (KTD11), so one failure is enough to say so.
+  offline.hidden = failures < (current.name === 'files' ? 1 : 2);
+  if (current.name === 'files' || document.visibilityState !== 'visible') return;
+  timer = setTimeout(refresh, current.name === 'pane' ? PANE_EVERY : HOME_EVERY);
 }
 
 const routes = {
@@ -205,6 +218,19 @@ const routes = {
     }
     pending = false;
     renderPane(current, result.data);
+  },
+  /** First the path itself; a folder lists itself, a file (or a gone one) lists the folder it is in. */
+  async files(current, fresh) {
+    const same = page && page.key === current.key;
+    if (same && page.path !== current.path) loadingFiles(current.path);
+    const [file] = await Promise.all([api(`/api/file?${filesQuery(current.project, current.path)}`), same ? null : loadHome()]);
+    if (!fresh()) return;
+    const project = findProject(current.project);
+    if (!project) { location.replace(`#/p/${encodeURIComponent(current.project)}`); return; }
+    const folder = file.ok && file.data.kind === 'dir';
+    const dir = folder ? current.path : parentPath(current.path);
+    const list = await api(`/api/files?${filesQuery(current.project, dir)}`);
+    if (fresh()) renderFiles(current, project, dir, folder ? null : file, list);
   },
 };
 
@@ -291,16 +317,7 @@ function renderPane(current, view) {
   paneSkeleton(current);
   const claude = current.kind === 'claude';
 
-  update('header', [project.name], () => [heading(project.name, '#/', hamburger([
-    ['Stoppen', () => projectAction(project, '/api/stop', `${project.name} stoppen?`)],
-    ['Afsluiten', () => projectAction(project, '/api/close', `${project.name} afsluiten? De Claude-gesprekken worden gewist.`)],
-    ['Naar inactief', () => projectAction(project, '/api/deactivate', `${project.name} naar inactief?`)],
-    ['Hernoemen', () => renameProject(project)],
-  ]))]);
-  update('tabs', [project.panes, current.key], () => project.panes.map(pane => el('a', {
-    className: `tab${pane.ref.kind === current.kind && pane.ref.index === current.index ? ' current' : ''}`,
-    href: paneHash(project.id, pane.ref),
-  }, el('span', { text: paneLabel(pane.ref) }), stateMark(pane.state))));
+  projectTop(project, current);
   update('body', [view.ready, view.chat, view.screen], () => paneBody(claude, view));
   update('working', [claude && view.ready && tab && tab.state === 'busy'], () =>
     claude && view.ready && tab && tab.state === 'busy' ? [el('div', { className: 'working', text: 'Claude werkt...' })] : []);
@@ -314,6 +331,23 @@ function renderPane(current, view) {
   page.view = view;
   // While typing, iOS has moved the page to show the field above the keyboard; scrolling would push it behind.
   if (atBottom && !page.parts.composer.contains(document.activeElement)) window.scrollTo(0, document.body.scrollHeight);
+}
+
+/** The title with the project menu and the tabs: a tab per pane, then Bestanden (R170). */
+function projectTop(project, current) {
+  update('header', [project.name], () => [heading(project.name, '#/', hamburger([
+    ['Stoppen', () => projectAction(project, '/api/stop', `${project.name} stoppen?`)],
+    ['Afsluiten', () => projectAction(project, '/api/close', `${project.name} afsluiten? De Claude-gesprekken worden gewist.`)],
+    ['Naar inactief', () => projectAction(project, '/api/deactivate', `${project.name} naar inactief?`)],
+    ['Hernoemen', () => renameProject(project)],
+  ]))]);
+  const tab = (label, href, isCurrent, mark = null) =>
+    el('a', { className: `tab${isCurrent ? ' current' : ''}`, href }, el('span', { text: label }), mark);
+  update('tabs', [project.panes, current.key], () => [
+    ...project.panes.map(pane => tab(paneLabel(pane.ref), paneHash(project.id, pane.ref),
+      current.name === 'pane' && pane.ref.kind === current.kind && pane.ref.index === current.index, stateMark(pane.state))),
+    tab('Bestanden', filesHash(project.id, ''), current.name === 'files'),
+  ]);
 }
 
 /** A button of the command bar in its colour from commands.txt, with a separator before it when the bar has one. */
@@ -357,7 +391,15 @@ function text(string) {
   return document.createTextNode(string);
 }
 
-/** Blocks per line: a ``` fence, # to ### headings, - * 1. list items, a blank line between paragraphs. */
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** The cells of a table row: the outer pipes off, split on the others. */
+function cells(line) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim());
+}
+
+/** Blocks per line: frontmatter, a ``` fence, # to #### headings, a table, > quotes, a --- rule,
+    - * 1. list items, a blank line between paragraphs (KTD12). */
 function markdown(source) {
   const nodes = [], lines = source.split('\n');
   let paragraph = [], list = null;
@@ -365,16 +407,36 @@ function markdown(source) {
     if (paragraph.length) nodes.push(el('p', {}, ...paragraph.flatMap((line, i) => i ? [el('br'), ...inline(line)] : inline(line))));
     paragraph = []; list = null;
   };
-  for (let i = 0, match; i < lines.length; i++) {
+  const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+  if (end > 0) nodes.push(el('pre', { className: 'front', text: lines.slice(1, end).join('\n') }));
+  for (let i = end + 1, match; i < lines.length; i++) {
     const line = lines[i];
     if (line.startsWith('```')) {
       flush();
       const code = [];
       while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
       nodes.push(el('pre', { text: code.join('\n') }));
-    } else if ((match = /^(#{1,3}) (.*)/.exec(line))) {
+    } else if ((match = /^(#{1,4}) (.*)/.exec(line))) {
       flush();
       nodes.push(el(`h${match[1].length + 2}`, {}, ...inline(match[2])));
+    } else if (line.includes('|') && lines[i + 1]?.includes('|') && TABLE_RULE.test(lines[i + 1])) {
+      flush();
+      const head = el('tr', {}, ...cells(line).map(cell => el('th', {}, ...inline(cell))));
+      const rows = [];
+      for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(el('tr', {}, ...cells(lines[i]).map(cell => el('td', {}, ...inline(cell)))));
+      i--;
+      // A wide table scrolls within its own block, not the page.
+      nodes.push(el('div', { className: 'table', tabIndex: 0, role: 'region', ariaLabel: 'Tabel' },
+        el('table', {}, el('thead', {}, head), el('tbody', {}, ...rows))));
+    } else if (line.startsWith('>')) {
+      flush();
+      const quote = [];
+      for (; i < lines.length && lines[i].startsWith('>'); i++) quote.push(lines[i].replace(/^> ?/, ''));
+      i--;
+      nodes.push(el('blockquote', {}, ...markdown(quote.join('\n'))));
+    } else if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      flush();
+      nodes.push(el('hr'));
     } else if ((match = /^(?:[-*]|(\d+)\.) (.*)/.exec(line))) {
       const tag = match[1] ? 'ol' : 'ul';
       if (!list || list.localName !== tag) { flush(); list = el(tag); nodes.push(list); }
@@ -509,6 +571,87 @@ async function renameProject(project) {
   else alert(errorText(result));
 }
 
+// Files (R170 to R179, R185)
+
+function filesQuery(project, path) {
+  return `project=${encodeURIComponent(project)}&path=${encodeURIComponent(path)}`;
+}
+
+/** Builds the files page once: the pinned header and tabs, the breadcrumbs, then the list and the file side by side. */
+function filesSkeleton(current) {
+  if (page && page.key === current.key) return page;
+  const parts = {
+    header: el('div'), tabs: el('nav', { className: 'tabs' }), crumbs: el('nav', { className: 'crumbs' }),
+    list: el('div', { className: 'list' }), body: el('div', { className: 'file' }),
+  };
+  const files = el('div', { className: 'files' }, parts.list, parts.body);
+  page = { key: current.key, parts, signatures: {}, files, path: null, dir: null, dirs: new Set() };
+  show(el('div', { className: 'pinned' }, parts.header, parts.tabs, parts.crumbs), files);
+  return page;
+}
+
+/** 'Laden...' for the file, and for the list too unless the new path is a file in the folder on screen. */
+function loadingFiles(path) {
+  const parts = parentPath(path) === page.dir && !page.dirs.has(path) ? ['body'] : ['body', 'list'];
+  for (const part of parts) {
+    delete page.signatures[part];
+    page.parts[part].replaceChildren(el('p', { className: 'muted', text: 'Laden...' }));
+  }
+}
+
+/** `file` is null when the path is a folder; on a narrow screen an open file takes the place of the list. */
+function renderFiles(current, project, dir, file, list) {
+  filesSkeleton(current);
+  page.path = current.path;
+  page.dir = dir;
+  page.dirs = new Set(list.ok ? list.data.entries.filter(item => item.kind === 'dir').map(item => [dir, item.name].filter(Boolean).join('/')) : []);
+  page.files.classList.toggle('open', file !== null);
+  projectTop(project, current);
+  update('crumbs', [project.name, current.path], () => crumbs(project, current.path));
+  update('list', [list, current.path], () => entries(project, dir, list, current.path));
+  update('body', [file], () => file ? fileView(project, current.path, file) : [el('p', { className: 'muted', text: 'Kies een bestand' })]);
+}
+
+/** Project / folder / file: every part but the last goes back to that folder. */
+function crumbs(project, path) {
+  const names = path ? path.split('/') : [];
+  const links = [project.name, ...names].map((name, i, all) => i === all.length - 1
+    ? el('span', { text: name })
+    : el('a', { href: filesHash(project.id, names.slice(0, i).join('/')), text: name }));
+  return links.flatMap((link, i) => i ? [text(' / '), link] : [link]);
+}
+
+/** A row per entry as the Mac sorted them; an 'other' file is grey and no link (R178). */
+function entries(project, dir, list, open) {
+  if (!list.ok) return [el('p', { className: 'error', text: errorText(list) })];
+  if (list.data.error) return [el('p', { className: 'error', text: list.data.error })];
+  if (!list.data.entries.length) return [el('p', { className: 'muted', text: 'Lege map' })];
+  return list.data.entries.map(item => {
+    const path = [dir, item.name].filter(Boolean).join('/');
+    const name = el('span', { className: 'name', text: item.name });
+    if (item.kind === 'other') return el('span', { className: 'entry other' }, name);
+    return el('a', { className: `entry ${item.kind}${path === open ? ' current' : ''}`, href: filesHash(project.id, path) }, name);
+  });
+}
+
+/** Markdown formatted, other text as is, a PDF as an image per page (KTD4), an image as an image. */
+function fileView(project, path, file) {
+  if (file.status === 404) {
+    return [el('p', { className: 'notice' }, text('Bestand bestaat niet meer. '),
+      el('a', { href: filesHash(project.id, parentPath(path)), text: 'Naar de map' }))];
+  }
+  if (file.status === 413) return [el('p', { className: 'notice', text: 'Te groot om te tonen' })];
+  if (!file.ok) return [el('p', { className: 'notice error', text: errorText(file) })];
+  const data = file.data, query = filesQuery(project.id, path);
+  if (data.kind === 'markdown') return [el('div', { className: 'doc' }, ...markdown(data.text))];
+  if (data.kind === 'text') return [el('pre', { className: 'plain', text: data.text })];
+  if (data.kind === 'image') return [el('img', { className: 'picture', alt: path, src: `/api/image?${query}` })];
+  // The size of an A4 page holds the place until a page loads, so the lazy pages below do not all load at once.
+  return [el('div', { className: 'pages' }, ...Array.from({ length: data.pages }, (_, i) => el('img', {
+    loading: 'lazy', alt: `Pagina ${i + 1}`, width: 1200, height: 1697, src: `/api/pdf?${query}&page=${i + 1}`,
+  })))];
+}
+
 // Notifications
 
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -627,7 +770,8 @@ async function openIssue(issue) {
 // Start
 
 window.addEventListener('hashchange', () => {
-  if (page && page.key === route().key) return;
+  // Another path in the tab Bestanden refills the page that is there.
+  if (page && page.key === route().key) { if (route().name === 'files') refresh(); return; }
   page = null;
   pending = false;
   show(el('p', { className: 'muted', text: 'Laden...' }));
