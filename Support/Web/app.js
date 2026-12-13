@@ -319,7 +319,7 @@ function renderPane(current, view) {
   const claude = current.kind === 'claude';
 
   projectTop(project, current);
-  update('body', [view.ready, view.chat, view.screen], () => paneBody(claude, view));
+  update('body', [view.ready, view.chat, view.screen, view.links], () => paneBody(claude, view, current.project));
   update('working', [claude && view.ready && tab && tab.state === 'busy'], () =>
     claude && view.ready && tab && tab.state === 'busy' ? [el('div', { className: 'working', text: 'Claude werkt...' })] : []);
   // A dialog the phone cannot answer comes with ready false and a choice without labels: 'Beantwoord op de Mac'.
@@ -368,21 +368,23 @@ function isLight(hex) {
 }
 
 /** Chat for Claude, screen text for a shell, or why the pane takes no input yet (R145, R158). */
-function paneBody(claude, view) {
+function paneBody(claude, view, project) {
   if (!view.ready && !view.choice) return [el('p', { className: 'notice', text: 'Wacht op bevestiging op de Mac' })];
   if (Array.isArray(view.chat)) {
     if (!view.chat.length) return [el('p', { className: 'notice', text: 'Nieuw gesprek' })];
-    return [el('div', { className: 'chat' }, ...view.chat.map(message))];
+    // A path the server found in Claude's messages links to the file in the tab Bestanden (KTD10).
+    const links = new Map((view.links || []).map(link => [link.text, filesHash(project, link.path)]));
+    return [el('div', { className: 'chat' }, ...view.chat.map(item => message(item, links)))];
   }
   if (typeof view.screen === 'string') return [el('pre', { className: 'screen', text: view.screen })];
   return claude ? [el('p', { className: 'notice', text: 'Nieuw gesprek' })] : [];
 }
 
-function message(item) {
+function message(item, links) {
   const time = item.time || item.timestamp;
   const date = time ? new Date(time) : null;
   const claude = item.sender === 'claude';
-  return el('div', { className: `msg ${claude ? 'claude' : 'hp'}` }, ...(claude ? markdown(item.text || '') : [text(item.text || '')]),
+  return el('div', { className: `msg ${claude ? 'claude' : 'hp'}` }, ...(claude ? markdown(item.text || '', links) : [text(item.text || '')]),
     date && !isNaN(date) ? el('span', { className: 'time', text: date.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }) }) : null);
 }
 
@@ -401,11 +403,11 @@ function cells(line) {
 
 /** Blocks per line: frontmatter, a ``` fence, # to #### headings, a table, > quotes, a --- rule,
     - * 1. list items, a blank line between paragraphs (KTD12). */
-function markdown(source) {
+function markdown(source, links = new Map()) {
   const nodes = [], lines = source.split('\n');
   let paragraph = [], list = null;
   const flush = () => {
-    if (paragraph.length) nodes.push(el('p', {}, ...paragraph.flatMap((line, i) => i ? [el('br'), ...inline(line)] : inline(line))));
+    if (paragraph.length) nodes.push(el('p', {}, ...paragraph.flatMap((line, i) => i ? [el('br'), ...inline(line, links)] : inline(line, links))));
     paragraph = []; list = null;
   };
   const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
@@ -419,12 +421,12 @@ function markdown(source) {
       nodes.push(el('pre', { text: code.join('\n') }));
     } else if ((match = /^(#{1,4}) (.*)/.exec(line))) {
       flush();
-      nodes.push(el(`h${match[1].length + 2}`, {}, ...inline(match[2])));
+      nodes.push(el(`h${match[1].length + 2}`, {}, ...inline(match[2], links)));
     } else if (line.includes('|') && lines[i + 1]?.includes('|') && TABLE_RULE.test(lines[i + 1])) {
       flush();
-      const head = el('tr', {}, ...cells(line).map(cell => el('th', {}, ...inline(cell))));
+      const head = el('tr', {}, ...cells(line).map(cell => el('th', {}, ...inline(cell, links))));
       const rows = [];
-      for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(el('tr', {}, ...cells(lines[i]).map(cell => el('td', {}, ...inline(cell)))));
+      for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(el('tr', {}, ...cells(lines[i]).map(cell => el('td', {}, ...inline(cell, links)))));
       i--;
       // A wide table scrolls within its own block, not the page.
       nodes.push(el('div', { className: 'table', tabIndex: 0, role: 'region', ariaLabel: 'Tabel' },
@@ -434,14 +436,14 @@ function markdown(source) {
       const quote = [];
       for (; i < lines.length && lines[i].startsWith('>'); i++) quote.push(lines[i].replace(/^> ?/, ''));
       i--;
-      nodes.push(el('blockquote', {}, ...markdown(quote.join('\n'))));
+      nodes.push(el('blockquote', {}, ...markdown(quote.join('\n'), links)));
     } else if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
       flush();
       nodes.push(el('hr'));
     } else if ((match = /^(?:[-*]|(\d+)\.) (.*)/.exec(line))) {
       const tag = match[1] ? 'ol' : 'ul';
       if (!list || list.localName !== tag) { flush(); list = el(tag); nodes.push(list); }
-      list.append(el('li', {}, ...inline(match[2])));
+      list.append(el('li', {}, ...inline(match[2], links)));
     } else if (!line.trim()) {
       flush();
     } else {
@@ -455,20 +457,30 @@ function markdown(source) {
 
 const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|\*([^*]+)\*|(?<!\w)_([^_]+)_(?!\w)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
 
-/** **bold**, *em* or _em_, `code` and [text](http url) in a line; the rest stays text. */
-function inline(line) {
+/** **bold**, *em* or _em_, `code` and [text](http url) in a line; the rest stays text.
+    A code span or loose word whose text is a key in links becomes a link to its hash. */
+function inline(line, links = new Map()) {
   const nodes = [];
   for (let match; (match = INLINE.exec(line));) {
     const [all, bold, code, star, under, label, url] = match;
-    if (match.index) nodes.push(text(line.slice(0, match.index)));
-    if (bold) nodes.push(el('strong', {}, ...inline(bold)));
-    else if (code) nodes.push(el('code', { text: code }));
+    if (match.index) nodes.push(...words(line.slice(0, match.index), links));
+    if (bold) nodes.push(el('strong', {}, ...inline(bold, links)));
+    else if (code) nodes.push(links.has(code) ? el('a', { href: links.get(code) }, el('code', { text: code })) : el('code', { text: code }));
     else if (label) nodes.push(el('a', { href: url, target: '_blank', rel: 'noopener' }, ...inline(label)));
-    else nodes.push(el('em', {}, ...inline(star || under)));
+    else nodes.push(el('em', {}, ...inline(star || under, links)));
     line = line.slice(match.index + all.length);
   }
-  if (line) nodes.push(text(line));
+  if (line) nodes.push(...words(line, links));
   return nodes;
+}
+
+/** Plain text split on whitespace; a word in links, without .,;:!?) at its end, becomes a link. */
+function words(string, links) {
+  if (!links.size) return [text(string)];
+  return string.split(/(\s+)/).filter(Boolean).flatMap(word => {
+    const [, core, tail] = /^(.*?)([.,;:!?)]*)$/s.exec(word);
+    return links.has(core) ? [el('a', { href: links.get(core), text: core }), tail ? text(tail) : null] : [text(word)];
+  });
 }
 
 /** The question with a button per option; a dialog without options is answered on the Mac. */
