@@ -1,7 +1,7 @@
 ---
 title: Verify the app from an agent session with a test support folder and process-level checks
 date: 2026-11-29
-last_updated: 2026-12-08
+last_updated: 2026-12-13
 category: workflow-issues
 module: build workflow
 problem_type: workflow_issue
@@ -42,7 +42,7 @@ The pane-splits feature had manual verification points for `SessionManager` and 
    - `pgrep -P <app pid> -lf .` lists every pane process with its full command line, so you see `--resume <id>`, `--continue` or a fresh start per Claude pane.
    - `kill -HUP <pane child pid>` ends a pane the same way `exit` or `/exit` does and drives `processTerminated`.
    - Read `projects.json` back to see the layout and conversations change, and the `events` file to see `session` lines.
-5. Stop the test app with `kill -TERM` and then HUP its remaining children; confirm with `pgrep -f "<test folder>/hooks.json"` that no test Claude is left.
+5. Stop the test app with `kill -TERM` and then HUP its remaining children; confirm with `pgrep -f "<test folder>/hooks.json"` that no test Claude is left. Put every option before the pattern: macOS `pgrep` takes `pgrep -f "<folder>" -l` as two patterns and lists every process with `-l` in its command line, which looks like a pile of leftover test processes. `pgrep -lf "<folder>"` is right.
 
 6. For what the window shows, add a temporary debug hook to the app target that is never committed: a timer that only runs when an environment variable names a folder, reads a `command` file from it and runs the command on the main actor. Three commands were enough for the Janitor page and the issue pane:
    - A screenshot of the content view with `bitmapImageRepForCachingDisplay` and `cacheDisplay`, written as PNG. A `WKWebView` stays blank in that image; draw the result of its `takeSnapshot` into the bitmap at the frame of the web view.
@@ -62,7 +62,7 @@ The pane-splits feature had manual verification points for `SessionManager` and 
 7. Since the phone server exists, the phone API is the lighter route for anything a pane does, and it needs no debug hook. Add `MAESTRO_PORT=<free port>` to the environment of step 3; the server then takes `curl` from `127.0.0.1` without a Tailscale login. Then:
    - `POST /api/start` with the project id starts the project like a click on its tile, and `GET /api/pane?project=&column=claude&slot=0` polled every two seconds shows `ready: true` once Claude takes input, with the `paneID` every action needs.
    - `POST /api/send` asks Claude a question; polling `/api/pane` gives the chat with the answer. That is how an image attachment was proved: upload the file, ask Claude what it sees, and read "een effen rood vlak" back for a red 8 by 8 PNG. The chat also shows what Claude Code made of the prompt, such as `[Image #1]` before the text.
-   - A scratch project folder under `.worktrees/` (ignored by git, under the trusted parent `/Users/hp/proj/maestro`) gets no trust dialog, so `ready` comes within seconds. Move the folder away afterwards.
+   - A scratch project folder under `.worktrees/` (ignored by git, under the trusted parent `/Users/hp/proj/maestro`) got no trust dialog on 2026-11-29, so `ready` came within seconds. On 2026-12-13 it did not: with a folder directly under `.worktrees/`, and with one under `.worktrees/wave/`, the Claude pane stayed `ready: false` for more than 30 seconds after `POST /api/start`, with no `choice` and no `session` line in `events`. Probably a dialog that the screen reader does not recognise and the agent cannot see. So plan a check that needs a live Claude (chat links, a reply) as HP's manual check, or accept the dialog through the debug hook of step 6 and remove the trust entry from `~/.claude.json` afterwards. Routes that need no Claude, such as the file browser's `/api/files`, `/api/file` and `/api/file/save`, verify fine with `curl` and Rodney without it. Move the folder away afterwards.
    - For the web app itself, `rodney start`, `rodney open http://127.0.0.1:<port>/#/p/<id>/claude/0`, `rodney screenshot -w 390 -h 800 <file>` and `rodney count <selector>` show the phone page as Chrome draws it; `rodney file <input selector> <path>` drives the file input of the +. The Playwright suite in `Tests/Web` covers the same page against a stub and is the regression test; Rodney is for the eye.
    - Write a JSON answer to a file instead of `echo "$R"`: zsh's `echo` turns the `\n` inside a JSON string into a real line break, and the decoder then reports an invalid control character that is not in the answer.
 
