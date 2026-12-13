@@ -66,6 +66,9 @@ struct PhonePaneSnapshot: Sendable {
 
     // MARK: Reading
 
+    /// The folder of a known project, for the file browser; the server does the IO (KTD1).
+    func projectPath(_ id: Project.ID) -> String? { store.project(id)?.path }
+
     func home() -> PhoneHome {
         // Every page of the open app asks this at least every 3 seconds, so it marks the app as open (KTD11).
         throttle.phoneAsked()

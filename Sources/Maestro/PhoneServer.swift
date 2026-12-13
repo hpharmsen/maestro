@@ -31,6 +31,8 @@ final class PhoneServer: HTTPHandler, Sendable {
     private let icons: IconResolver
     private let bridge: PhoneBridge
     private let chats = ChatCache()
+    /// The links of each conversation with the hash of the chat they were found in (KTD10).
+    private let chatLinks = OSAllocatedUnfairLock<[String: (chat: Int, links: [ChatLink])]>(initialState: [:])
     /// HP's Tailscale login once it was looked up, and the projects whose icon may be served.
     private let state = OSAllocatedUnfairLock<(login: String?, projects: Set<Project.ID>)>(initialState: (nil, []))
 
@@ -85,6 +87,8 @@ final class PhoneServer: HTTPHandler, Sendable {
         case ("GET", "/api/push/key"): return reply(await MainActor.run { [bridge] in bridge.pushKey() })
         case ("POST", "/api/push/subscribe"):
             return await act(body) { (bridge, request: PushSubscription) in bridge.subscribe(request) }
+        case ("GET", "/api/files"), ("GET", "/api/file"), ("GET", "/api/image"), ("GET", "/api/pdf"): return await browse(request)
+        case ("POST", "/api/file/save"): return await save(body)
         case ("GET", let path) where path.hasPrefix("/icons/"): return icon(path)
         case ("GET", "/"): return file("index.html")
         case ("GET", let path): return file(String(path.dropFirst()))
@@ -126,11 +130,22 @@ final class PhoneServer: HTTPHandler, Sendable {
         switch snapshot {
         case .failure(let failure): return reply(failure.reply)
         case .success(var snapshot):
-            if let conversation = snapshot.conversation {
-                snapshot.view.chat = await chats.chat(projectPath: conversation.projectPath, session: conversation.session)
+            if let (projectPath, session) = snapshot.conversation {
+                let chat = await chats.chat(projectPath: projectPath, session: session)
+                snapshot.view.chat = chat
+                snapshot.view.links = await links(in: chat, projectPath: projectPath, session: session)
             }
             return json(snapshot.view)
         }
+    }
+
+    /// The paths in the chat that open a file, found again only when the chat changed (KTD10).
+    private func links(in chat: [ChatMessage], projectPath: String, session: String) async -> [ChatLink] {
+        let key = projectPath + "\0" + session, hash = chat.hashValue
+        if let cached = chatLinks.withLock({ $0[key] }), cached.chat == hash { return cached.links }
+        let links = await ChatPaths.links(in: chat, files: ProjectFiles(root: projectPath))
+        chatLinks.withLock { $0[key] = (hash, links) }
+        return links
     }
 
     /// Stores the file the phone sent off the main actor, then lets the bridge put its path on the prompt of the pane;
@@ -160,6 +175,63 @@ final class PhoneServer: HTTPHandler, Sendable {
     ) async -> HTTPResponse {
         guard let request = try? JSONDecoder().decode(Request.self, from: body) else { return error(400, "Onleesbare vraag") }
         return reply(await MainActor.run { [bridge] in action(bridge, request) })
+    }
+
+    // MARK: Project files
+
+    /// The files of a known project; the bridge only gives its folder, all IO stays off the main actor (KTD1).
+    private func projectFiles(_ id: Project.ID?) async -> ProjectFiles? {
+        guard let id else { return nil }
+        return await MainActor.run { [bridge] in bridge.projectPath(id) }.map { ProjectFiles(root: $0) }
+    }
+
+    /// A folder, file, image or PDF page of a project; unknown project, forbidden and missing paths are 404 (KTD2).
+    private func browse(_ request: HTTPRequest) async -> HTTPResponse {
+        let query = request.query, path = query["path"] ?? "", missing = error(404, "Niet gevonden")
+        guard let files = await projectFiles(query["project"].flatMap(UUID.init(uuidString:))) else { return missing }
+        if request.path == "/api/files" { return await files.list(path).map { json($0) } ?? missing }
+        if request.path == "/api/file" {
+            guard let content = await files.read(path) else { return missing }
+            if [.other, .large].contains(content.kind) { return refused(content.kind) }
+            guard content.kind == .pdf else { return json(PhoneFileReply(path: path, content: content)) }
+            guard let url = await files.visibleURL(path), let pages = PdfPages.count(url) else { return refused(.other) }
+            return json(PhoneFileReply(path: path, content: content, pages: pages))
+        }
+        guard let url = await files.visibleURL(path) else { return missing }
+        let kind = files.kind(of: url)
+        if request.path == "/api/image" {
+            guard kind == .image else { return refused(kind) }
+            guard let data = try? Data(contentsOf: url) else { return missing }
+            let ext = url.pathExtension.lowercased()
+            // In an `<img>` an SVG runs no script; this policy covers opening its URL directly (KTD9).
+            return response(200, data, type: ext == "svg" ? "image/svg+xml" : ext == "jpg" ? "image/jpeg" : "image/\(ext)",
+                            policy: ext == "svg" ? "default-src 'none'; style-src 'unsafe-inline'; sandbox" : nil)
+        }
+        guard kind == .pdf else { return refused(kind) }
+        guard let data = query["page"].flatMap(Int.init).flatMap({ PdfPages.png(url, page: $0) }) else { return missing }
+        return response(200, data, type: "image/png")
+    }
+
+    /// 413 for a file too large to show, 422 for one that does not open here.
+    private func refused(_ kind: FileKind) -> HTTPResponse {
+        kind == .large ? error(413, "Te groot om te tonen") : error(422, "Dit bestand opent niet")
+    }
+
+    /// Decodes the body off the main actor, gets the folder from the bridge, then writes off the main actor (KTD7).
+    private func save(_ body: Data) async -> HTTPResponse {
+        guard let request = try? JSONDecoder().decode(PhoneFileSaveRequest.self, from: body) else {
+            return error(400, "Onleesbare vraag")
+        }
+        guard let files = await projectFiles(request.project) else { return error(404, "Niet gevonden") }
+        switch await files.save(request.path, text: request.text, version: request.version, force: request.force) {
+        case .saved(let version): return json(PhoneFileSaved(version: version))
+        case .conflict: return json(PhoneFileConflict(), status: 409)
+        case .notFound: return error(404, "Niet gevonden")
+        case .notText: return error(422, "Dit bestand kan niet bewerkt worden")
+        case .failed:
+            Self.log.error("Could not save a file from the phone")
+            return error(500, "Bestand niet bewaard")
+        }
     }
 
     // MARK: Files
@@ -200,9 +272,11 @@ final class PhoneServer: HTTPHandler, Sendable {
 
     private func error(_ status: Int, _ message: String) -> HTTPResponse { json(PhoneError(error: message), status: status) }
 
-    private func response(_ status: Int, _ body: Data, type: String?) -> HTTPResponse {
+    /// An answer with the security headers; `policy` replaces the standard Content-Security-Policy.
+    private func response(_ status: Int, _ body: Data, type: String?, policy: String? = nil) -> HTTPResponse {
         var headers = Self.securityHeaders
         if let type { headers[.contentType] = type }
+        if let policy { headers[HTTPHeader("Content-Security-Policy")] = policy }
         headers[.cacheControl] = "no-store"
         return HTTPResponse(statusCode: HTTPStatusCode(status, phrase: HTTPURLResponse.localizedString(forStatusCode: status)),
                             headers: headers, body: body)
