@@ -135,6 +135,8 @@ public struct PhonePaneView: Codable, Hashable, Sendable {
     public var chat: [ChatMessage]?
     public var screen: String?
     public var choice: PhoneChoice?
+    /// The paths in Claude's messages that open a file (KTD10).
+    public var links: [ChatLink]?
 
     public init(pane: PhonePaneRef, paneID: PaneID, ready: Bool, chat: [ChatMessage]? = nil,
                 screen: String? = nil, choice: PhoneChoice? = nil) {
@@ -209,4 +211,47 @@ public struct PhonePushKey: Codable, Hashable, Sendable {
     public var key: String
 
     public init(key: String) { self.key = key }
+}
+
+/// Answer to 'GET /api/file': the fields of its kind only, so a folder is `{path, kind}`.
+public struct PhoneFileReply: Encodable, Sendable {
+    public let path: String
+    public let kind: FileKind
+    public let text: String?
+    public let version: String?
+    public let editable: Bool?
+    public let pages: Int?
+
+    public init(path: String, content: ProjectFiles.FileContent, pages: Int? = nil) {
+        (self.path, kind, text, version, self.pages) = (path, content.kind, content.text, content.version, pages)
+        editable = content.text == nil ? nil : content.editable
+    }
+}
+
+/// Body of 'POST /api/file/save'.
+public struct PhoneFileSaveRequest: Codable, Hashable, Sendable {
+    public var project: Project.ID
+    public var path: String
+    public var text: String
+    public var version: String
+    public var force: Bool
+
+    public init(project: Project.ID, path: String, text: String, version: String, force: Bool) {
+        (self.project, self.path, self.text, self.version, self.force) = (project, path, text, version, force)
+    }
+}
+
+/// Answer to a save that wrote the file.
+public struct PhoneFileSaved: Codable, Sendable {
+    public var version: String
+
+    public init(version: String) { self.version = version }
+}
+
+/// Answer 409 to a save of a file that changed since it was read (KTD7).
+public struct PhoneFileConflict: Codable, Sendable {
+    public var error = "Het bestand is veranderd"
+    public var changed = true
+
+    public init() {}
 }

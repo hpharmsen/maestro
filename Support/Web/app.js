@@ -43,6 +43,15 @@ function paneHash(project, ref) {
   return `#/p/${encodeURIComponent(project)}/${ref.kind}/${ref.index}`;
 }
 
+/** The hash of a folder or file in the tab Bestanden; each part of the path is encoded on its own. */
+function filesHash(project, path) {
+  return `#/p/${encodeURIComponent(project)}/files${path ? '/' + path.split('/').map(encodeURIComponent).join('/') : ''}`;
+}
+
+function parentPath(path) {
+  return path.split('/').slice(0, -1).join('/');
+}
+
 function initials(name) {
   return name.split(/[\s_-]+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('');
 }
@@ -151,6 +160,8 @@ function route() {
     if ((parts[2] === 'claude' || parts[2] === 'shell') && Number.isInteger(index) && index >= 0) {
       return { name: 'pane', project: parts[1], kind: parts[2], index, key: `pane/${parts[1]}/${parts[2]}/${index}` };
     }
+    // One key for every path, so another path refills the parts instead of building the page again (KTD11).
+    if (parts[2] === 'files') return { name: 'files', project: parts[1], path: parts.slice(3).join('/'), key: `files/${parts[1]}` };
     return { name: 'project', project: parts[1], key: `project/${parts[1]}` };
   }
   return { name: 'home', key: 'home' };
@@ -168,8 +179,10 @@ async function refresh() {
     if (ask === generation) failures++;
   }
   if (ask !== generation) return;
-  offline.hidden = failures < 2;
-  if (document.visibilityState === 'visible') timer = setTimeout(refresh, current.name === 'pane' ? PANE_EVERY : HOME_EVERY);
+  // The files route does not ask again (KTD11), so one failure is enough to say so.
+  offline.hidden = failures < (current.name === 'files' ? 1 : 2);
+  if (current.name === 'files' || document.visibilityState !== 'visible') return;
+  timer = setTimeout(refresh, current.name === 'pane' ? PANE_EVERY : HOME_EVERY);
 }
 
 const routes = {
@@ -205,6 +218,20 @@ const routes = {
     }
     pending = false;
     renderPane(current, result.data);
+  },
+  /** First the path itself; a folder lists itself, a file (or a gone one) lists the folder it is in. */
+  async files(current, fresh) {
+    const same = page && page.key === current.key;
+    if (same && page.edit) return; // nothing reloads while editing, so the field stays the same element (KTD11)
+    if (same && page.path !== current.path) loadingFiles(current.path);
+    const [file] = await Promise.all([api(`/api/file?${filesQuery(current.project, current.path)}`), same ? null : loadHome()]);
+    if (!fresh()) return;
+    const project = findProject(current.project);
+    if (!project) { location.replace(`#/p/${encodeURIComponent(current.project)}`); return; }
+    const folder = file.ok && file.data.kind === 'dir';
+    const dir = folder ? current.path : parentPath(current.path);
+    const list = await api(`/api/files?${filesQuery(current.project, dir)}`);
+    if (fresh()) renderFiles(current, project, dir, folder ? null : file, list);
   },
 };
 
@@ -291,17 +318,8 @@ function renderPane(current, view) {
   paneSkeleton(current);
   const claude = current.kind === 'claude';
 
-  update('header', [project.name], () => [heading(project.name, '#/', hamburger([
-    ['Stoppen', () => projectAction(project, '/api/stop', `${project.name} stoppen?`)],
-    ['Afsluiten', () => projectAction(project, '/api/close', `${project.name} afsluiten? De Claude-gesprekken worden gewist.`)],
-    ['Naar inactief', () => projectAction(project, '/api/deactivate', `${project.name} naar inactief?`)],
-    ['Hernoemen', () => renameProject(project)],
-  ]))]);
-  update('tabs', [project.panes, current.key], () => project.panes.map(pane => el('a', {
-    className: `tab${pane.ref.kind === current.kind && pane.ref.index === current.index ? ' current' : ''}`,
-    href: paneHash(project.id, pane.ref),
-  }, el('span', { text: paneLabel(pane.ref) }), stateMark(pane.state))));
-  update('body', [view.ready, view.chat, view.screen], () => paneBody(claude, view));
+  projectTop(project, current);
+  update('body', [view.ready, view.chat, view.screen, view.links], () => paneBody(claude, view, current.project));
   update('working', [claude && view.ready && tab && tab.state === 'busy'], () =>
     claude && view.ready && tab && tab.state === 'busy' ? [el('div', { className: 'working', text: 'Claude werkt...' })] : []);
   // A dialog the phone cannot answer comes with ready false and a choice without labels: 'Beantwoord op de Mac'.
@@ -314,6 +332,23 @@ function renderPane(current, view) {
   page.view = view;
   // While typing, iOS has moved the page to show the field above the keyboard; scrolling would push it behind.
   if (atBottom && !page.parts.composer.contains(document.activeElement)) window.scrollTo(0, document.body.scrollHeight);
+}
+
+/** The title with the project menu and the tabs: a tab per pane, then Bestanden (R170). */
+function projectTop(project, current) {
+  update('header', [project.name], () => [heading(project.name, '#/', hamburger([
+    ['Stoppen', () => projectAction(project, '/api/stop', `${project.name} stoppen?`)],
+    ['Afsluiten', () => projectAction(project, '/api/close', `${project.name} afsluiten? De Claude-gesprekken worden gewist.`)],
+    ['Naar inactief', () => projectAction(project, '/api/deactivate', `${project.name} naar inactief?`)],
+    ['Hernoemen', () => renameProject(project)],
+  ]))]);
+  const tab = (label, href, isCurrent, mark = null) =>
+    el('a', { className: `tab${isCurrent ? ' current' : ''}`, href }, el('span', { text: label }), mark);
+  update('tabs', [project.panes, current.key], () => [
+    ...project.panes.map(pane => tab(paneLabel(pane.ref), paneHash(project.id, pane.ref),
+      current.name === 'pane' && pane.ref.kind === current.kind && pane.ref.index === current.index, stateMark(pane.state))),
+    tab('Bestanden', filesHash(project.id, ''), current.name === 'files'),
+  ]);
 }
 
 /** A button of the command bar in its colour from commands.txt, with a separator before it when the bar has one. */
@@ -333,21 +368,23 @@ function isLight(hex) {
 }
 
 /** Chat for Claude, screen text for a shell, or why the pane takes no input yet (R145, R158). */
-function paneBody(claude, view) {
+function paneBody(claude, view, project) {
   if (!view.ready && !view.choice) return [el('p', { className: 'notice', text: 'Wacht op bevestiging op de Mac' })];
   if (Array.isArray(view.chat)) {
     if (!view.chat.length) return [el('p', { className: 'notice', text: 'Nieuw gesprek' })];
-    return [el('div', { className: 'chat' }, ...view.chat.map(message))];
+    // A path the server found in Claude's messages links to the file in the tab Bestanden (KTD10).
+    const links = new Map((view.links || []).map(link => [link.text, filesHash(project, link.path)]));
+    return [el('div', { className: 'chat' }, ...view.chat.map(item => message(item, links)))];
   }
   if (typeof view.screen === 'string') return [el('pre', { className: 'screen', text: view.screen })];
   return claude ? [el('p', { className: 'notice', text: 'Nieuw gesprek' })] : [];
 }
 
-function message(item) {
+function message(item, links) {
   const time = item.time || item.timestamp;
   const date = time ? new Date(time) : null;
   const claude = item.sender === 'claude';
-  return el('div', { className: `msg ${claude ? 'claude' : 'hp'}` }, ...(claude ? markdown(item.text || '') : [text(item.text || '')]),
+  return el('div', { className: `msg ${claude ? 'claude' : 'hp'}` }, ...(claude ? markdown(item.text || '', links) : [text(item.text || '')]),
     date && !isNaN(date) ? el('span', { className: 'time', text: date.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }) }) : null);
 }
 
@@ -357,28 +394,56 @@ function text(string) {
   return document.createTextNode(string);
 }
 
-/** Blocks per line: a ``` fence, # to ### headings, - * 1. list items, a blank line between paragraphs. */
-function markdown(source) {
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** The cells of a table row: the outer pipes off, split on the others. */
+function cells(line) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim());
+}
+
+/** Blocks per line: frontmatter, a ``` fence, # to #### headings, a table, > quotes, a --- rule,
+    - * 1. list items, a blank line between paragraphs (KTD12). */
+function markdown(source, links = new Map()) {
   const nodes = [], lines = source.split('\n');
   let paragraph = [], list = null;
   const flush = () => {
-    if (paragraph.length) nodes.push(el('p', {}, ...paragraph.flatMap((line, i) => i ? [el('br'), ...inline(line)] : inline(line))));
+    if (paragraph.length) nodes.push(el('p', {}, ...paragraph.flatMap((line, i) => i ? [el('br'), ...inline(line, links)] : inline(line, links))));
     paragraph = []; list = null;
   };
-  for (let i = 0, match; i < lines.length; i++) {
+  const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+  if (end > 0) nodes.push(el('pre', { className: 'front', text: lines.slice(1, end).join('\n') }));
+  for (let i = end + 1, match; i < lines.length; i++) {
     const line = lines[i];
     if (line.startsWith('```')) {
       flush();
       const code = [];
       while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
       nodes.push(el('pre', { text: code.join('\n') }));
-    } else if ((match = /^(#{1,3}) (.*)/.exec(line))) {
+    } else if ((match = /^(#{1,4}) (.*)/.exec(line))) {
       flush();
-      nodes.push(el(`h${match[1].length + 2}`, {}, ...inline(match[2])));
+      nodes.push(el(`h${match[1].length + 2}`, {}, ...inline(match[2], links)));
+    } else if (line.includes('|') && lines[i + 1]?.includes('|') && TABLE_RULE.test(lines[i + 1])) {
+      flush();
+      const head = el('tr', {}, ...cells(line).map(cell => el('th', {}, ...inline(cell, links))));
+      const rows = [];
+      for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(el('tr', {}, ...cells(lines[i]).map(cell => el('td', {}, ...inline(cell, links)))));
+      i--;
+      // A wide table scrolls within its own block, not the page.
+      nodes.push(el('div', { className: 'table', tabIndex: 0, role: 'region', ariaLabel: 'Tabel' },
+        el('table', {}, el('thead', {}, head), el('tbody', {}, ...rows))));
+    } else if (line.startsWith('>')) {
+      flush();
+      const quote = [];
+      for (; i < lines.length && lines[i].startsWith('>'); i++) quote.push(lines[i].replace(/^> ?/, ''));
+      i--;
+      nodes.push(el('blockquote', {}, ...markdown(quote.join('\n'), links)));
+    } else if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      flush();
+      nodes.push(el('hr'));
     } else if ((match = /^(?:[-*]|(\d+)\.) (.*)/.exec(line))) {
       const tag = match[1] ? 'ol' : 'ul';
       if (!list || list.localName !== tag) { flush(); list = el(tag); nodes.push(list); }
-      list.append(el('li', {}, ...inline(match[2])));
+      list.append(el('li', {}, ...inline(match[2], links)));
     } else if (!line.trim()) {
       flush();
     } else {
@@ -392,20 +457,30 @@ function markdown(source) {
 
 const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|\*([^*]+)\*|(?<!\w)_([^_]+)_(?!\w)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
 
-/** **bold**, *em* or _em_, `code` and [text](http url) in a line; the rest stays text. */
-function inline(line) {
+/** **bold**, *em* or _em_, `code` and [text](http url) in a line; the rest stays text.
+    A code span or loose word whose text is a key in links becomes a link to its hash. */
+function inline(line, links = new Map()) {
   const nodes = [];
   for (let match; (match = INLINE.exec(line));) {
     const [all, bold, code, star, under, label, url] = match;
-    if (match.index) nodes.push(text(line.slice(0, match.index)));
-    if (bold) nodes.push(el('strong', {}, ...inline(bold)));
-    else if (code) nodes.push(el('code', { text: code }));
+    if (match.index) nodes.push(...words(line.slice(0, match.index), links));
+    if (bold) nodes.push(el('strong', {}, ...inline(bold, links)));
+    else if (code) nodes.push(links.has(code) ? el('a', { href: links.get(code) }, el('code', { text: code })) : el('code', { text: code }));
     else if (label) nodes.push(el('a', { href: url, target: '_blank', rel: 'noopener' }, ...inline(label)));
-    else nodes.push(el('em', {}, ...inline(star || under)));
+    else nodes.push(el('em', {}, ...inline(star || under, links)));
     line = line.slice(match.index + all.length);
   }
-  if (line) nodes.push(text(line));
+  if (line) nodes.push(...words(line, links));
   return nodes;
+}
+
+/** Plain text split on whitespace; a word in links, without .,;:!?) at its end, becomes a link. */
+function words(string, links) {
+  if (!links.size) return [text(string)];
+  return string.split(/(\s+)/).filter(Boolean).flatMap(word => {
+    const [, core, tail] = /^(.*?)([.,;:!?)]*)$/s.exec(word);
+    return links.has(core) ? [el('a', { href: links.get(core), text: core }), tail ? text(tail) : null] : [text(word)];
+  });
 }
 
 /** The question with a button per option; a dialog without options is answered on the Mac. */
@@ -450,7 +525,6 @@ function attach(current, view) {
     const place = { project: current.project, column: current.kind, slot: current.index, paneID: view.paneID, name: file.name };
     const query = Object.entries(place).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
     flash('Bestand sturen...', false);
-    page.parts.status.textContent = note;
     act(`/api/upload?${query}`, file, () => flash('Staat klaar bij Claude', false));
   });
   return el('label', { className: 'attach', text: '+', ariaLabel: 'Bijlage' }, input);
@@ -489,8 +563,10 @@ async function act(path, body, done = () => {}) {
 /** The line under the field for six seconds, unless another one took its place; in red when it is an error. */
 function flash(line, error = true) {
   note = line;
-  page.parts.status.classList.toggle('error', error);
-  setTimeout(() => { if (note === line) note = ''; }, 6000);
+  const status = page.parts.status;
+  status.textContent = line;
+  status.classList.toggle('error', error);
+  setTimeout(() => { if (note === line) { note = ''; status.textContent = ''; } }, 6000);
 }
 
 /** Stops, closes or deactivates a project after a yes, and goes to the home page when it worked. */
@@ -507,6 +583,174 @@ async function renameProject(project) {
   const result = await post('/api/rename', { project: project.id, name });
   if (result.ok) refresh();
   else alert(errorText(result));
+}
+
+// Files (R170 to R179, R185)
+
+function filesQuery(project, path) {
+  return `project=${encodeURIComponent(project)}&path=${encodeURIComponent(path)}`;
+}
+
+/** Builds the files page once: the pinned header and tabs, the breadcrumbs, then the list and the file side by side. */
+function filesSkeleton(current) {
+  if (page && page.key === current.key) return page;
+  const parts = {
+    header: el('div'), tabs: el('nav', { className: 'tabs' }), crumbs: el('nav', { className: 'crumbs' }),
+    bar: el('div', { className: 'bar' }), status: el('div', { className: 'status' }),
+    list: el('div', { className: 'list' }), body: el('div', { className: 'file' }),
+  };
+  const files = el('div', { className: 'files' }, parts.list, parts.body);
+  // `edit` is set while the file is in the editor: {field, hash, busy, ask, target}.
+  page = { key: current.key, parts, signatures: {}, files, path: null, dir: null, dirs: new Set(), file: null, edit: null };
+  note = '';
+  show(el('div', { className: 'pinned' }, parts.header, parts.tabs, parts.crumbs, parts.bar, parts.status), files);
+  return page;
+}
+
+/** 'Laden...' for the file, and for the list too unless the new path is a file in the folder on screen. */
+function loadingFiles(path) {
+  const parts = parentPath(path) === page.dir && !page.dirs.has(path) ? ['body'] : ['body', 'list'];
+  for (const part of parts) {
+    delete page.signatures[part];
+    page.parts[part].replaceChildren(el('p', { className: 'muted', text: 'Laden...' }));
+  }
+}
+
+/** `file` is null when the path is a folder; on a narrow screen an open file takes the place of the list. */
+function renderFiles(current, project, dir, file, list) {
+  filesSkeleton(current);
+  page.path = current.path;
+  page.project = project;
+  page.file = file;
+  page.dir = dir;
+  page.dirs = new Set(list.ok ? list.data.entries.filter(item => item.kind === 'dir').map(item => [dir, item.name].filter(Boolean).join('/')) : []);
+  page.files.classList.toggle('open', file !== null);
+  projectTop(project, current);
+  update('crumbs', [project.name, current.path], () => crumbs(project, current.path));
+  update('list', [list, current.path], () => entries(project, dir, list, current.path));
+  drawFile();
+}
+
+/** The bar in the pinned header and the file; while editing the field is left alone. */
+function drawFile() {
+  const { project, path, file, edit } = page;
+  update('bar', [file, edit && [edit.busy, edit.ask]], fileBar);
+  if (!edit) update('body', [file], () => file ? fileView(project, path, file) : [el('p', { className: 'muted', text: 'Kies een bestand' })]);
+}
+
+/** Bewerken, or Opslaan and Annuleren, or the question of a conflict or of discarding (R180 to R182). */
+function fileBar() {
+  const { file, edit } = page;
+  const button = (label, onclick) => el('button', { type: 'button', text: label, disabled: Boolean(edit?.busy), onclick });
+  if (edit?.ask === 'conflict') {
+    return [el('span', { text: 'Veranderd op de Mac' }), button('Overschrijven', () => save(true)), button('Herladen', reload)];
+  }
+  if (edit?.ask === 'discard') {
+    return [el('span', { text: 'Wijzigingen weggooien?' }), button('Weggooien', discard),
+      button('Doorgaan', () => { edit.ask = edit.target = null; drawFile(); })];
+  }
+  if (edit) return [button('Opslaan', () => save(false)), button('Annuleren', () => dirty() ? ask('discard') : stopEdit())];
+  if (!file?.ok || !['markdown', 'text'].includes(file.data.kind)) return [];
+  return [file.data.editable ? button('Bewerken', startEdit) : el('span', { className: 'muted', text: 'Gemengde regeleindes, bewerk op de Mac' })];
+}
+
+/** The raw text in a field; the value is set and sent back by script, so the closing line end stays (KTD8). */
+function startEdit() {
+  const field = el('textarea', { className: 'editor', value: page.file.data.text, spellcheck: false, autocapitalize: 'off',
+    autocomplete: 'off', ariaLabel: page.path });
+  field.setAttribute('autocorrect', 'off');
+  page.edit = { field, hash: location.hash, busy: false, ask: null, target: null };
+  delete page.signatures.body;
+  page.parts.body.replaceChildren(field);
+  drawFile();
+}
+
+function dirty() {
+  return Boolean(page?.edit) && page.edit.field.value !== page.file.data.text;
+}
+
+function ask(question) {
+  page.edit.ask = question;
+  drawFile();
+}
+
+function stopEdit() {
+  page.edit = null;
+  drawFile();
+}
+
+/** Back to the view, then to where HP was going when that is why he was asked. */
+function discard() {
+  const target = page.edit.target;
+  stopEdit();
+  if (target) location.hash = target;
+}
+
+function reload() {
+  page.edit = null;
+  refresh();
+}
+
+/** Saves with the version it read; a 409 with `changed` asks overwrite or reload, another error keeps the text (R181). */
+async function save(force) {
+  const edit = page.edit;
+  if (edit.busy) return;
+  edit.busy = true;
+  edit.ask = null;
+  drawFile();
+  const { project, path, file } = page, text = edit.field.value;
+  const result = await post('/api/file/save', { project: project.id, path, text, version: file.data.version, force });
+  edit.busy = false;
+  if (page?.edit !== edit) return;
+  if (result.ok) {
+    page.file = { ...file, data: { ...file.data, text, version: result.data.version } };
+    page.edit = null;
+  } else if (result.status === 409 && result.data?.changed) {
+    edit.ask = 'conflict';
+  } else {
+    flash(errorText(result));
+  }
+  drawFile();
+}
+
+/** Project / folder / file: every part but the last goes back to that folder. */
+function crumbs(project, path) {
+  const names = path ? path.split('/') : [];
+  const links = [project.name, ...names].map((name, i, all) => i === all.length - 1
+    ? el('span', { text: name })
+    : el('a', { href: filesHash(project.id, names.slice(0, i).join('/')), text: name }));
+  return links.flatMap((link, i) => i ? [text(' / '), link] : [link]);
+}
+
+/** A row per entry as the Mac sorted them; an 'other' file is grey and no link (R178). */
+function entries(project, dir, list, open) {
+  if (!list.ok) return [el('p', { className: 'error', text: errorText(list) })];
+  if (list.data.error) return [el('p', { className: 'error', text: list.data.error })];
+  if (!list.data.entries.length) return [el('p', { className: 'muted', text: 'Lege map' })];
+  return list.data.entries.map(item => {
+    const path = [dir, item.name].filter(Boolean).join('/');
+    const name = el('span', { className: 'name', text: item.name });
+    if (item.kind === 'other') return el('span', { className: 'entry other' }, name);
+    return el('a', { className: `entry ${item.kind}${path === open ? ' current' : ''}`, href: filesHash(project.id, path) }, name);
+  });
+}
+
+/** Markdown formatted, other text as is, a PDF as an image per page (KTD4), an image as an image. */
+function fileView(project, path, file) {
+  if (file.status === 404) {
+    return [el('p', { className: 'notice' }, text('Bestand bestaat niet meer. '),
+      el('a', { href: filesHash(project.id, parentPath(path)), text: 'Naar de map' }))];
+  }
+  if (file.status === 413) return [el('p', { className: 'notice', text: 'Te groot om te tonen' })];
+  if (!file.ok) return [el('p', { className: 'notice error', text: errorText(file) })];
+  const data = file.data, query = filesQuery(project.id, path);
+  if (data.kind === 'markdown') return [el('div', { className: 'doc' }, ...markdown(data.text))];
+  if (data.kind === 'text') return [el('pre', { className: 'plain', text: data.text })];
+  if (data.kind === 'image') return [el('img', { className: 'picture', alt: path, src: `/api/image?${query}` })];
+  // The size of an A4 page holds the place until a page loads, so the lazy pages below do not all load at once.
+  return [el('div', { className: 'pages' }, ...Array.from({ length: data.pages }, (_, i) => el('img', {
+    loading: 'lazy', alt: `Pagina ${i + 1}`, width: 1200, height: 1697, src: `/api/pdf?${query}&page=${i + 1}`,
+  })))];
 }
 
 // Notifications
@@ -627,12 +871,24 @@ async function openIssue(issue) {
 // Start
 
 window.addEventListener('hashchange', () => {
-  if (page && page.key === route().key) return;
+  // Leaving the editor with changes: back to the file, and ask first (R182).
+  if (page?.edit && location.hash !== page.edit.hash) {
+    if (dirty()) {
+      page.edit.target = location.hash;
+      location.replace(page.edit.hash);
+      ask('discard');
+      return;
+    }
+    page.edit = null;
+  }
+  // Another path in the tab Bestanden refills the page that is there.
+  if (page && page.key === route().key) { if (route().name === 'files') refresh(); return; }
   page = null;
   pending = false;
   show(el('p', { className: 'muted', text: 'Laden...' }));
   refresh();
 });
+window.addEventListener('beforeunload', event => { if (dirty()) event.preventDefault(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') refresh();
   else clearTimeout(timer);

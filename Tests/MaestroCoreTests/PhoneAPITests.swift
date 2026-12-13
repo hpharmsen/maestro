@@ -150,3 +150,54 @@ private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, inde
     let subscription = try JSONDecoder().decode(PushSubscription.self, from: Data(json.utf8))
     #expect(subscription.keys.auth == "a")
 }
+
+// MARK: Files
+
+/// The JSON object a value encodes to.
+private func object(_ value: some Encodable) throws -> [String: Any] {
+    try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any])
+}
+
+@Test func aListingSendsItsErrorOnlyWhenGitFailed() throws {
+    let listing = ProjectFiles.Listing(path: "docs", entries: [.init(name: "plan.md", kind: .markdown, size: 12)], error: nil)
+    let json = try object(listing)
+    #expect(Set(json.keys) == ["path", "entries"])
+    #expect(json["entries"] as? [[String: AnyHashable]] == [["name": "plan.md", "kind": "markdown", "size": 12]])
+    #expect(try object(ProjectFiles.Listing(path: "", entries: [], error: "git faalde"))["error"] as? String == "git faalde")
+}
+
+@Test func aTextFileSendsItsTextVersionAndWhetherItIsEditable() throws {
+    let content = ProjectFiles.FileContent(kind: .text, text: "hallo\n", version: "abc", editable: true)
+    let json = try object(PhoneFileReply(path: "a.txt", content: content))
+    #expect(json as? [String: AnyHashable] == ["path": "a.txt", "kind": "text", "text": "hallo\n", "version": "abc",
+                                               "editable": true])
+}
+
+@Test func aPdfSendsItsPagesWithoutVersion() throws {
+    let json = try object(PhoneFileReply(path: "a.pdf", content: ProjectFiles.FileContent(kind: .pdf), pages: 12))
+    #expect(json as? [String: AnyHashable] == ["path": "a.pdf", "kind": "pdf", "pages": 12])
+}
+
+@Test func aFolderAndAnImageSendOnlyPathAndKind() throws {
+    #expect(try object(PhoneFileReply(path: "docs", content: ProjectFiles.FileContent(kind: .dir))) as? [String: AnyHashable]
+        == ["path": "docs", "kind": "dir"])
+    #expect(try object(PhoneFileReply(path: "a.svg", content: ProjectFiles.FileContent(kind: .image)))
+        as? [String: AnyHashable] == ["path": "a.svg", "kind": "image"])
+}
+
+@Test func aPaneWithLinksSendsTextAndPathOfEach() throws {
+    var view = PhonePaneView(pane: ref, paneID: PaneID(), ready: true, chat: [])
+    #expect(try object(view)["links"] == nil)
+    view.links = [ChatLink(text: "docs/plan.md:4", path: "docs/plan.md")]
+    #expect(try object(view)["links"] as? [[String: String]] == [["text": "docs/plan.md:4", "path": "docs/plan.md"]])
+    #expect(try roundTrip(view) == view)
+}
+
+@Test func saveRequestAndAnswersHaveTheShapeOfTheApi() throws {
+    let id = UUID()
+    let json = #"{"project":"\#(id.uuidString)","path":"a.md","text":"x\n","version":"abc","force":false}"#
+    let request = try JSONDecoder().decode(PhoneFileSaveRequest.self, from: Data(json.utf8))
+    #expect(request == PhoneFileSaveRequest(project: id, path: "a.md", text: "x\n", version: "abc", force: false))
+    #expect(try object(PhoneFileSaved(version: "def")) as? [String: String] == ["version": "def"])
+    #expect(try object(PhoneFileConflict()) as? [String: AnyHashable] == ["error": "Het bestand is veranderd", "changed": true])
+}
