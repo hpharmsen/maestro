@@ -222,6 +222,7 @@ const routes = {
   /** First the path itself; a folder lists itself, a file (or a gone one) lists the folder it is in. */
   async files(current, fresh) {
     const same = page && page.key === current.key;
+    if (same && page.edit) return; // nothing reloads while editing, so the field stays the same element (KTD11)
     if (same && page.path !== current.path) loadingFiles(current.path);
     const [file] = await Promise.all([api(`/api/file?${filesQuery(current.project, current.path)}`), same ? null : loadHome()]);
     if (!fresh()) return;
@@ -512,7 +513,6 @@ function attach(current, view) {
     const place = { project: current.project, column: current.kind, slot: current.index, paneID: view.paneID, name: file.name };
     const query = Object.entries(place).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
     flash('Bestand sturen...', false);
-    page.parts.status.textContent = note;
     act(`/api/upload?${query}`, file, () => flash('Staat klaar bij Claude', false));
   });
   return el('label', { className: 'attach', text: '+', ariaLabel: 'Bijlage' }, input);
@@ -551,8 +551,10 @@ async function act(path, body, done = () => {}) {
 /** The line under the field for six seconds, unless another one took its place; in red when it is an error. */
 function flash(line, error = true) {
   note = line;
-  page.parts.status.classList.toggle('error', error);
-  setTimeout(() => { if (note === line) note = ''; }, 6000);
+  const status = page.parts.status;
+  status.textContent = line;
+  status.classList.toggle('error', error);
+  setTimeout(() => { if (note === line) { note = ''; status.textContent = ''; } }, 6000);
 }
 
 /** Stops, closes or deactivates a project after a yes, and goes to the home page when it worked. */
@@ -582,11 +584,14 @@ function filesSkeleton(current) {
   if (page && page.key === current.key) return page;
   const parts = {
     header: el('div'), tabs: el('nav', { className: 'tabs' }), crumbs: el('nav', { className: 'crumbs' }),
+    bar: el('div', { className: 'bar' }), status: el('div', { className: 'status' }),
     list: el('div', { className: 'list' }), body: el('div', { className: 'file' }),
   };
   const files = el('div', { className: 'files' }, parts.list, parts.body);
-  page = { key: current.key, parts, signatures: {}, files, path: null, dir: null, dirs: new Set() };
-  show(el('div', { className: 'pinned' }, parts.header, parts.tabs, parts.crumbs), files);
+  // `edit` is set while the file is in the editor: {field, hash, busy, ask, target}.
+  page = { key: current.key, parts, signatures: {}, files, path: null, dir: null, dirs: new Set(), file: null, edit: null };
+  note = '';
+  show(el('div', { className: 'pinned' }, parts.header, parts.tabs, parts.crumbs, parts.bar, parts.status), files);
   return page;
 }
 
@@ -603,13 +608,97 @@ function loadingFiles(path) {
 function renderFiles(current, project, dir, file, list) {
   filesSkeleton(current);
   page.path = current.path;
+  page.project = project;
+  page.file = file;
   page.dir = dir;
   page.dirs = new Set(list.ok ? list.data.entries.filter(item => item.kind === 'dir').map(item => [dir, item.name].filter(Boolean).join('/')) : []);
   page.files.classList.toggle('open', file !== null);
   projectTop(project, current);
   update('crumbs', [project.name, current.path], () => crumbs(project, current.path));
   update('list', [list, current.path], () => entries(project, dir, list, current.path));
-  update('body', [file], () => file ? fileView(project, current.path, file) : [el('p', { className: 'muted', text: 'Kies een bestand' })]);
+  drawFile();
+}
+
+/** The bar in the pinned header and the file; while editing the field is left alone. */
+function drawFile() {
+  const { project, path, file, edit } = page;
+  update('bar', [file, edit && [edit.busy, edit.ask]], fileBar);
+  if (!edit) update('body', [file], () => file ? fileView(project, path, file) : [el('p', { className: 'muted', text: 'Kies een bestand' })]);
+}
+
+/** Bewerken, or Opslaan and Annuleren, or the question of a conflict or of discarding (R180 to R182). */
+function fileBar() {
+  const { file, edit } = page;
+  const button = (label, onclick) => el('button', { type: 'button', text: label, disabled: Boolean(edit?.busy), onclick });
+  if (edit?.ask === 'conflict') {
+    return [el('span', { text: 'Veranderd op de Mac' }), button('Overschrijven', () => save(true)), button('Herladen', reload)];
+  }
+  if (edit?.ask === 'discard') {
+    return [el('span', { text: 'Wijzigingen weggooien?' }), button('Weggooien', discard),
+      button('Doorgaan', () => { edit.ask = edit.target = null; drawFile(); })];
+  }
+  if (edit) return [button('Opslaan', () => save(false)), button('Annuleren', () => dirty() ? ask('discard') : stopEdit())];
+  if (!file?.ok || !['markdown', 'text'].includes(file.data.kind)) return [];
+  return [file.data.editable ? button('Bewerken', startEdit) : el('span', { className: 'muted', text: 'Gemengde regeleindes, bewerk op de Mac' })];
+}
+
+/** The raw text in a field; the value is set and sent back by script, so the closing line end stays (KTD8). */
+function startEdit() {
+  const field = el('textarea', { className: 'editor', value: page.file.data.text, spellcheck: false, autocapitalize: 'off',
+    autocomplete: 'off', ariaLabel: page.path });
+  field.setAttribute('autocorrect', 'off');
+  page.edit = { field, hash: location.hash, busy: false, ask: null, target: null };
+  delete page.signatures.body;
+  page.parts.body.replaceChildren(field);
+  drawFile();
+}
+
+function dirty() {
+  return Boolean(page?.edit) && page.edit.field.value !== page.file.data.text;
+}
+
+function ask(question) {
+  page.edit.ask = question;
+  drawFile();
+}
+
+function stopEdit() {
+  page.edit = null;
+  drawFile();
+}
+
+/** Back to the view, then to where HP was going when that is why he was asked. */
+function discard() {
+  const target = page.edit.target;
+  stopEdit();
+  if (target) location.hash = target;
+}
+
+function reload() {
+  page.edit = null;
+  refresh();
+}
+
+/** Saves with the version it read; a 409 with `changed` asks overwrite or reload, another error keeps the text (R181). */
+async function save(force) {
+  const edit = page.edit;
+  if (edit.busy) return;
+  edit.busy = true;
+  edit.ask = null;
+  drawFile();
+  const { project, path, file } = page, text = edit.field.value;
+  const result = await post('/api/file/save', { project: project.id, path, text, version: file.data.version, force });
+  edit.busy = false;
+  if (page?.edit !== edit) return;
+  if (result.ok) {
+    page.file = { ...file, data: { ...file.data, text, version: result.data.version } };
+    page.edit = null;
+  } else if (result.status === 409 && result.data?.changed) {
+    edit.ask = 'conflict';
+  } else {
+    flash(errorText(result));
+  }
+  drawFile();
 }
 
 /** Project / folder / file: every part but the last goes back to that folder. */
@@ -770,6 +859,16 @@ async function openIssue(issue) {
 // Start
 
 window.addEventListener('hashchange', () => {
+  // Leaving the editor with changes: back to the file, and ask first (R182).
+  if (page?.edit && location.hash !== page.edit.hash) {
+    if (dirty()) {
+      page.edit.target = location.hash;
+      location.replace(page.edit.hash);
+      ask('discard');
+      return;
+    }
+    page.edit = null;
+  }
   // Another path in the tab Bestanden refills the page that is there.
   if (page && page.key === route().key) { if (route().name === 'files') refresh(); return; }
   page = null;
@@ -777,6 +876,7 @@ window.addEventListener('hashchange', () => {
   show(el('p', { className: 'muted', text: 'Laden...' }));
   refresh();
 });
+window.addEventListener('beforeunload', event => { if (dirty()) event.preventDefault(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') refresh();
   else clearTimeout(timer);

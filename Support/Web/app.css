@@ -234,6 +234,16 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 .entry.dir::after { content: '›'; color: var(--muted); padding-left: 8px; }
 .entry.other { color: var(--muted); opacity: 0.6; }
 .entry.current { color: var(--accent); font-weight: 600; }
+/* Editing: the buttons sit in the pinned header so the keyboard does not hide them (R180) */
+.bar:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.bar span { flex: 1 1 100%; font-size: 15px; }
+.bar button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+.bar button:first-of-type { border-color: var(--accent); background: var(--accent); color: #fff; }
+/* At least 16px, else iOS zooms in on the field */
+.editor {
+  display: block; width: 100%; height: 70dvh; padding: 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); font: max(1rem, 1em)/1.4 ui-monospace, Menlo, monospace; resize: vertical;
+}
 .file { padding: 12px 0; overflow-wrap: anywhere; min-width: 0; }
 .plain { margin: 0; font: 13px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
 .picture, .pages img { display: block; max-width: 100%; height: auto; }
