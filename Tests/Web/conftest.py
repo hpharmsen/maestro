@@ -1,6 +1,7 @@
 """Browser tests of the phone web app against a stubbed API: uv run --with pytest --with playwright pytest Tests/Web"""
 
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import Route, sync_playwright
@@ -21,6 +22,56 @@ CLAUDE_PANE = {'ready': True, 'chat': [], 'pane': {'project': 'p1', 'pane': CLAU
 REPLIES: dict[str, dict] = {}  # a POST path to its fulfill arguments; tests monkeypatch it, default is 200 {'ok': True}
 
 
+def entry(name: str, kind: str, size: int = 10) -> dict:
+    return {'name': name, 'kind': kind, 'size': size}
+
+
+# The project folder for /api/files and /api/file; tests monkeypatch both with setitem.
+DIRS: dict[str, dict] = {  # a folder path ('' is the root) to the JSON of /api/files
+    '': {
+        'path': '',
+        'entries': [
+            entry('docs', 'dir'),
+            entry('Sources', 'dir'),
+            entry('README.md', 'markdown'),
+            entry('notes.txt', 'text'),
+            entry('plan.pdf', 'pdf'),
+            entry('logo.png', 'image'),
+            entry('app.bin', 'other'),
+            entry('big.log', 'large'),
+        ],
+    },
+    'docs': {'path': 'docs', 'entries': [entry('plan.md', 'markdown'), entry('notes.md', 'markdown')]},
+    'Sources': {'path': 'Sources', 'entries': []},
+}
+FILES: dict[str, dict] = {  # a file path to the fulfill arguments of /api/file; a path in DIRS answers kind dir
+    'README.md': {'json': {'path': 'README.md', 'kind': 'markdown', 'text': '# Proef\n', 'version': 'v1', 'editable': True}},
+    'notes.txt': {'json': {'path': 'notes.txt', 'kind': 'text', 'text': 'een\ntwee\n', 'version': 'v1', 'editable': True}},
+    'plan.pdf': {'json': {'path': 'plan.pdf', 'kind': 'pdf', 'pages': 3}},
+    'logo.png': {'json': {'path': 'logo.png', 'kind': 'image'}},
+    'app.bin': {'status': 422, 'json': {'error': 'Geen tekst'}},
+    'big.log': {'status': 413, 'json': {'error': 'Te groot'}},
+    'docs/plan.md': {'json': {'path': 'docs/plan.md', 'kind': 'markdown', 'text': '## Plan\n', 'version': 'v1', 'editable': True}},
+    'docs/notes.md': {'json': {'path': 'docs/notes.md', 'kind': 'markdown', 'text': '## Notities\n', 'version': 'v1', 'editable': True}},
+}
+PNG = bytes.fromhex(
+    '89504e470d0a1a0a0000000d4948445200000001000000010806000000'
+    '1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082'
+)
+
+
+def files_api(path: str, query: dict[str, str]) -> dict:
+    """The fulfill arguments for the file routes of the stubbed project folder."""
+    name = query.get('path', '')
+    if path == '/api/files':
+        return {'json': DIRS[name]} if name in DIRS else {'status': 404}
+    if path == '/api/file':
+        if name in DIRS:
+            return {'json': {'path': name, 'kind': 'dir'}}
+        return FILES.get(name, {'status': 404})
+    return {'body': PNG, 'content_type': 'image/png'}  # /api/image and /api/pdf
+
+
 @pytest.fixture
 def posts() -> list[tuple[str, dict | bytes]]:
     """The POSTs the page sent: (path, json) for JSON, (path with query, bytes) for anything else."""
@@ -28,17 +79,28 @@ def posts() -> list[tuple[str, dict | bytes]]:
 
 
 @pytest.fixture
-def page(posts: list[tuple[str, dict | bytes]]):
+def gets() -> list[str]:
+    """The API GETs the page made, as path with query."""
+    return []
+
+
+@pytest.fixture
+def page(posts: list[tuple[str, dict | bytes]], gets: list[str]):
     def serve(route: Route) -> None:
         """Answers the API with the stubs above and every other path from Support/Web."""
         url = route.request.url.removeprefix(BASE).split('#')[0]
         path = url.split('?')[0]
+        if route.request.method == 'GET' and path.startswith('/api/'):
+            gets.append(url)
         if route.request.method == 'POST':
             as_json = (route.request.header_value('content-type') or '').startswith('application/json')
             posts.append((path, route.request.post_data_json) if as_json else (url, route.request.post_data_buffer))
             route.fulfill(**REPLIES.get(path, {'json': {'ok': True}}))
         elif path == '/api/home':
             route.fulfill(json=HOME)
+        elif path in ('/api/files', '/api/file', '/api/image', '/api/pdf'):
+            query = {key: value[0] for key, value in parse_qs(urlsplit(url).query, keep_blank_values=True).items()}
+            route.fulfill(**files_api(path, query))
         elif path.startswith('/api/'):
             route.fulfill(json=CLAUDE_PANE if 'column=claude' in url else PANE)
         elif (file := WEB / (path.lstrip('/') or 'index.html')).is_file():
