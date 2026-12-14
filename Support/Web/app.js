@@ -641,17 +641,18 @@ function drawFile() {
 /** Bewerken, or Opslaan and Annuleren, or the question of a conflict or of discarding (R180 to R182). */
 function fileBar() {
   const { file, edit } = page;
-  const button = (label, onclick) => el('button', { type: 'button', text: label, disabled: Boolean(edit?.busy), onclick });
+  const button = (label, onclick, primary = false) =>
+    el('button', { type: 'button', text: label, className: primary ? 'primary' : '', disabled: Boolean(edit?.busy), onclick });
   if (edit?.ask === 'conflict') {
-    return [el('span', { text: 'Veranderd op de Mac' }), button('Overschrijven', () => save(true)), button('Herladen', reload)];
+    return [el('span', { text: 'Veranderd op de Mac' }), button('Overschrijven', () => save(true), true), button('Herladen', reload)];
   }
   if (edit?.ask === 'discard') {
     return [el('span', { text: 'Wijzigingen weggooien?' }), button('Weggooien', discard),
-      button('Doorgaan', () => { edit.ask = edit.target = null; drawFile(); })];
+      button('Doorgaan', () => { edit.ask = edit.target = null; drawFile(); }, true)];
   }
-  if (edit) return [button('Opslaan', () => save(false)), button('Annuleren', () => dirty() ? ask('discard') : stopEdit())];
+  if (edit) return [button('Opslaan', () => save(false), true), button('Annuleren', () => dirty() ? ask('discard') : stopEdit())];
   if (!file?.ok || !['markdown', 'text'].includes(file.data.kind)) return [];
-  return [file.data.editable ? button('Bewerken', startEdit) : el('span', { className: 'muted', text: 'Gemengde regeleindes, bewerk op de Mac' })];
+  return [file.data.editable ? button('Bewerken', startEdit, true) : el('span', { className: 'muted', text: 'Gemengde regeleindes, bewerk op de Mac' })];
 }
 
 /** The raw text in a field; the value is set and sent back by script, so the closing line end stays (KTD8). */
