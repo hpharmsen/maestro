@@ -198,3 +198,11 @@ def test_the_field_does_not_correct_and_does_not_make_ios_zoom(page: Page):
     expect(field).to_have_attribute('autocorrect', 'off')
     expect(field).to_have_attribute('autocapitalize', 'off')
     assert float(field.evaluate('node => getComputedStyle(node).fontSize').removesuffix('px')) >= 16
+
+
+def test_go_on_is_the_primary_button_when_asked_to_discard(page: Page):
+    edit(page)
+    page.locator('textarea').fill('# Anders\n')
+    button(page, 'Annuleren').click()
+    expect(button(page, 'Doorgaan')).to_have_class('primary')
+    expect(button(page, 'Weggooien')).not_to_have_class('primary')
