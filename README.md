@@ -2,7 +2,7 @@
 
 # Maestro
 
-A native Mac terminal app for working on many Claude Code projects at once. Every project is a coloured tile in a bar. The tile shows whether Claude is busy or waiting for you, and one click or shortcut puts you in that project with a shell on the left and Claude on the right.
+A native Mac terminal app for working on many Claude Code projects at once. Every project is a colored tile in a bar. The tile shows whether Claude is busy or waiting for you, and one click or shortcut puts you in that project with a shell on the left and Claude on the right.
 
 It was built to replace a WezTerm setup with one workspace per project, where a finished or waiting Claude session went unnoticed.
 
