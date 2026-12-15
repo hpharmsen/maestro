@@ -70,8 +70,6 @@ struct PhonePaneSnapshot: Sendable {
     func projectPath(_ id: Project.ID) -> String? { store.project(id)?.path }
 
     func home() -> PhoneHome {
-        // Every page of the open app asks this at least every 3 seconds, so it marks the app as open (KTD11).
-        throttle.phoneAsked()
         let groups = JanitorIssue.groups(janitor.issues ?? [])
         let issues = (groups.errors + groups.security).map { issue in
             let summary = janitor.summaries[issue.id]
@@ -92,7 +90,8 @@ struct PhonePaneSnapshot: Sendable {
 
     /// A pane at its place; 404 when the project does not run or the slot is empty.
     func pane(_ ref: PhonePaneRef) -> Result<PhonePaneSnapshot, PhoneReplyError> {
-        throttle.phoneAsked()
+        // The open pane page asks this every 2 seconds, so this pane gets no notification while HP looks at it (KTD11).
+        throttle.phoneViews(ref)
         guard let project = store.project(ref.project), let id = sessions.pane(at: ref.pane, in: ref.project) else {
             return .failure(PhoneReplyError(.error(404, "Deze pane draait niet")))
         }
@@ -264,11 +263,15 @@ struct PhonePaneSnapshot: Sendable {
         }
     }
 
-    /// Whether HP is working in Maestro on the Mac: the app is in front and he used keyboard or mouse in the last 5 minutes.
-    /// `~0` is `kCGAnyInputEventType`; reading the idle time needs no permission.
+    /// Whether HP is working on the Mac, in any app. `~0` is `kCGAnyInputEventType`; none of these reads needs a permission.
+    /// A closed lid without an external screen leaves no active display.
     private static func macInUse() -> Bool {
-        NSApp.isActive && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-            < PushThrottle.macIdle
+        var displays: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &displays)
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return PushThrottle.macInUse(
+            idle: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!),
+            locked: session?["CGSSessionScreenIsLocked"] as? Bool ?? false, awakeDisplays: Int(displays))
     }
 
     /// A Claude pane went from busy to waiting: notify the phone, unless `PushThrottle` holds it back (KTD11).
