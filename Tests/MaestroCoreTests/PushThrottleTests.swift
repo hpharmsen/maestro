@@ -43,22 +43,30 @@ private func place(_ index: Int, _ kind: PaneKind = .claude) -> PhonePaneRef { P
     #expect(throttle.shouldNotify(place(1, .claude)))
 }
 
-@MainActor @Test func aRecentPhoneRequestStopsEveryNotification() {
+@MainActor @Test func thePaneThePhoneShowsGivesNoNotification() {
     let clock = Clock(), throttle = throttle(clock)
-    throttle.phoneAsked()
+    throttle.phoneViews(place(0))
     clock.advance(5)
     #expect(!throttle.shouldNotify(place(0)))
-    #expect(!throttle.shouldNotify(place(1)))
-    clock.advance(6)
+    clock.advance(5)
     #expect(throttle.shouldNotify(place(0)))
 }
 
-@MainActor @Test func aPaneHeldBackByThePhoneMayNotifyRightAfter() {
+@MainActor @Test func otherPanesStillNotifyWhileThePhoneShowsOne() {
     let clock = Clock(), throttle = throttle(clock)
-    throttle.phoneAsked()
-    #expect(!throttle.shouldNotify(place(0)))
-    clock.advance(10)
-    #expect(throttle.shouldNotify(place(0)))
+    throttle.phoneViews(place(0))
+    #expect(throttle.shouldNotify(place(1)))
+    #expect(throttle.shouldNotify(place(0, .shell)))
+}
+
+@Test func workInAnyAppCountsAsWorkOnTheMac() {
+    #expect(PushThrottle.macInUse(idle: 10, locked: false, awakeDisplays: 1))
+    #expect(!PushThrottle.macInUse(idle: 300, locked: false, awakeDisplays: 1))
+}
+
+@Test func aLockedMacOrClosedLidIsNotInUse() {
+    #expect(!PushThrottle.macInUse(idle: 10, locked: true, awakeDisplays: 1))
+    #expect(!PushThrottle.macInUse(idle: 10, locked: false, awakeDisplays: 0))
 }
 
 @MainActor @Test func nothingIsSentWhileHPWorksOnTheMac() {
