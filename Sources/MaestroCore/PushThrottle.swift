@@ -8,7 +8,7 @@ import Foundation
     /// Seconds after a phone request during which nothing is sent.
     public static let afterPhone: TimeInterval = 10
     /// Seconds without keyboard or mouse after which HP no longer counts as working on the Mac.
-    public static let macIdle: TimeInterval = 300
+    nonisolated public static let macIdle: TimeInterval = 300
 
     private let now: () -> Date
     private let macInUse: @MainActor () -> Bool
@@ -23,6 +23,16 @@ import Foundation
     /// Records that the phone asked something just now.
     public func phoneAsked() {
         lastPhoneRequest = now()
+    }
+
+    /// Records that the phone shows this place right now.
+    public func phoneViews(_ place: PhonePaneRef) {
+        lastPhoneRequest = now()
+    }
+
+    /// Whether HP works on the Mac, from the seconds since the last keyboard or mouse event, the lock and the awake displays.
+    nonisolated public static func macInUse(idle: TimeInterval, locked: Bool, awakeDisplays: Int) -> Bool {
+        idle < macIdle
     }
 
     /// Whether a notification for this place may go out now; a yes counts as sent.
