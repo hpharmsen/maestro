@@ -17,7 +17,7 @@ It was built to replace a WezTerm setup with one workspace per project, where a 
 
 ## Good to know before you run it
 
-- Claude is started as `claude --dangerously-skip-permissions`. That is how the author works; change `LaunchSpec.claudeCommand` if you do not want that.
+- Claude is started as `claude --permission-mode auto`: Claude Code decides by itself which actions are safe and blocks or asks for the rest. Change `LaunchSpec.claudeCommand` if you want another mode.
 - The status comes from Claude Code hooks, passed with `--settings`. Your own `~/.claude/settings.json` is not touched.
 - On the first start the app imports the project list from `~/.wezterm.lua`, if that file has `projects` and `simple_projects` tables in the shape the author uses. Without it you start with an empty bar and add folders with the + button.
 - Set Claude Code to a light theme with `/theme`, because the Claude pane has a white background.

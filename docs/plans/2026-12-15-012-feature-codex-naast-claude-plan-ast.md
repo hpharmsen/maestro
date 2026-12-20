@@ -65,7 +65,7 @@ HP wil een tweede model via zijn bestaande ChatGPT-abonnement laten meekijken. I
 **Start en herstel**
 
 - R190. Bewaar soort en gesprek per pane, ook bovenaan en na een herstart. Oude indelingen bevatten rechts uitsluitend Claude.
-- R191. Start Codex in de projectmap met `--dangerously-bypass-approvals-and-sandbox`. Claude behoudt `--dangerously-skip-permissions`.
+- R191. Start Codex in de projectmap met `--dangerously-bypass-approvals-and-sandbox`. Claude behoudt `--permission-mode auto`.
 - R192. Hervat precies het eigen Codex-gesprek. Een verdwenen gesprek geeft een leeg gesprek. De bovenste Codex-pane zonder opgeslagen gesprek hervat het laatste Codex-gesprek van de map. Neem nooit een gesprek van een andere pane over.
 - R193. Enter na einde van het proces in de laatste pane herstart dezelfde agent.
 - R194. Meld een ontbrekend programma in de betreffende pane, op de Mac en in de tab op de telefoon, en start de overige normaal. Is die pane de enige agent van het project, dan voegt + direct een Claude toe en herhalen Cmd+D en Enter de melding.

@@ -12,7 +12,7 @@ public struct LaunchSpec: Equatable, Sendable {
 
     /// The Claude command for a start; a vanished conversation or a session id that is no UUID gives a fresh one.
     public static func claudeCommand(for start: ClaudeStart) -> String {
-        let flags = "claude --dangerously-skip-permissions", settings = "--settings \"$MAESTRO_SETTINGS\""
+        let flags = "claude --permission-mode auto", settings = "--settings \"$MAESTRO_SETTINGS\""
         let fresh = "\(flags) \(settings)"
         switch start {
         case .resume(let id) where UUID(uuidString: id) != nil: return "\(flags) --resume \(id) \(settings) || exec \(fresh)"

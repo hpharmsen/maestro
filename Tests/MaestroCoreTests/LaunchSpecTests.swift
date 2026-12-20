@@ -36,7 +36,7 @@ private func env(_ spec: LaunchSpec) -> [String: String] {
 }
 
 @Test func claudeCommandResumesAndFallsBackToFresh() {
-    let flags = "claude --dangerously-skip-permissions"
+    let flags = "claude --permission-mode auto"
     let settings = "--settings \"$MAESTRO_SETTINGS\""
     #expect(LaunchSpec.claudeCommand == "\(flags) --continue \(settings) || exec \(flags) \(settings)")
 }
@@ -132,7 +132,7 @@ private func env(_ spec: LaunchSpec) -> [String: String] {
     #expect(pane.executableCommand("") == nil)
 }
 
-private let claudeFlags = "claude --dangerously-skip-permissions", claudeSettings = "--settings \"$MAESTRO_SETTINGS\""
+private let claudeFlags = "claude --permission-mode auto", claudeSettings = "--settings \"$MAESTRO_SETTINGS\""
 
 /// The Claude command a spec with this start runs.
 private func command(_ start: LaunchSpec.ClaudeStart) -> String {

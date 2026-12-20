@@ -332,7 +332,7 @@ Ready to submit your answers?
 
 So a choice read from the screen can be missing, or have no footer, while HP has scrolled Claude on the Mac; the reader sees no choice then, and a key sent then does not pick.
 
-Not observed: paste plus Enter in a multi-select question, a permission prompt for a single tool (the panes run with `--dangerously-skip-permissions`), and a pane small enough that the approval question leaves the screen.
+Not observed: paste plus Enter in a multi-select question, a permission prompt for a single tool (the panes ran with `--dangerously-skip-permissions` at the time; they now run with `--permission-mode auto`, where such a prompt can appear), and a pane small enough that the approval question leaves the screen.
 
 ### Phone access, as observed with Tailscale 1.106.3
 
