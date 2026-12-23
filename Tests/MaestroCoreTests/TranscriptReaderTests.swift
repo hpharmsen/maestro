@@ -693,3 +693,49 @@ func chatOfSessionThatIsNoUUIDIsEmpty(session: String) throws {
     let (reader, _) = try makeProject()
     #expect(await ChatCache(reader: reader).chat(projectPath: projectPath, session: sessionA).isEmpty)
 }
+
+// MARK: - A session that moved to a worktree
+
+/// The folder Claude Code moves a conversation to when its session enters a worktree of the example project.
+private func worktreeFolder(of folder: URL) throws -> URL {
+    let moved = folder.deletingLastPathComponent().appendingPathComponent(folder.lastPathComponent + "--worktrees-fix-knop")
+    try FileManager.default.createDirectory(at: moved, withIntermediateDirectories: true)
+    return moved
+}
+
+@Test func chatOfASessionThatMovedToAWorktreeIsFound() throws {
+    let (reader, folder) = try makeProject()
+    var conversation = Conversation()
+    conversation.user("maak de knop blauw")
+    conversation.claude("De knop is blauw.")
+    try write(conversation.text, to: worktreeFolder(of: folder), name: "\(sessionA).jsonl")
+    #expect(lines(reader.chat(projectPath: projectPath, session: sessionA)) == lines(hp("maak de knop blauw"), claude("De knop is blauw.")))
+}
+
+@Test func transcriptOfASessionThatMovedToAWorktreeIsFound() throws {
+    let (reader, folder) = try makeProject()
+    var conversation = Conversation()
+    conversation.user("maak de knop blauw")
+    try write(conversation.text, to: worktreeFolder(of: folder), name: "\(sessionA).jsonl")
+    #expect(reader.read(projectPath: projectPath, sessions: [sessionA]).map(\.turns) == [[turn("maak de knop blauw", nil)]])
+}
+
+@Test func fileInTheProjectFolderWinsFromOneInAWorktree() throws {
+    let (reader, folder) = try makeProject()
+    var own = Conversation(), moved = Conversation()
+    own.user("in de projectmap")
+    moved.user("in de worktree")
+    try write(own.text, to: folder, name: "\(sessionA).jsonl")
+    try write(moved.text, to: worktreeFolder(of: folder), name: "\(sessionA).jsonl")
+    #expect(reader.chat(projectPath: projectPath, session: sessionA).map(\.text) == ["in de projectmap"])
+}
+
+@Test func sessionInTheFolderOfAnotherProjectIsNotFound() throws {
+    let (reader, folder) = try makeProject()
+    var conversation = Conversation()
+    conversation.user("vraag")
+    // 'voorbeeld2' starts with the same letters but is another project.
+    let other = folder.deletingLastPathComponent().appendingPathComponent(folder.lastPathComponent + "2")
+    try write(conversation.text, to: other, name: "\(sessionA).jsonl")
+    #expect(reader.chat(projectPath: projectPath, session: sessionA).isEmpty)
+}
