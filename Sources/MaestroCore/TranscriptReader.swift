@@ -212,10 +212,10 @@ public struct TranscriptReader: Sendable {
     /// The last turns of each session's conversation `<id>.jsonl`, in the given order; an id that is no UUID,
     /// a missing file and a file without a real message are skipped, a repeated id is read once.
     public func read(projectPath: String, sessions: [String]) -> [Transcript] {
-        let folder = folder(for: projectPath)
         var seen = Set<String>()
-        return sessions.filter { UUID(uuidString: $0) != nil && seen.insert($0).inserted }
-            .map { transcript(of: folder.appendingPathComponent("\($0).\(Format.fileExtension)"), bytesRead: 0) }
+        return sessions.filter { seen.insert($0).inserted }
+            .compactMap { file(projectPath: projectPath, session: $0) }
+            .map { transcript(of: $0, bytesRead: 0) }
             .filter { !$0.isEmpty }
     }
 
@@ -225,9 +225,19 @@ public struct TranscriptReader: Sendable {
         file(projectPath: projectPath, session: session).map(chat(of:)) ?? []
     }
 
-    /// The conversation file of a session; nil for an id that is no UUID.
+    /// The conversation file of a session; nil for an id that is no UUID. Claude Code moves the file to the folder
+    /// of a worktree when the session enters one, so a file that is not in the project folder is looked up there.
     func file(projectPath: String, session: String) -> URL? {
-        UUID(uuidString: session) == nil ? nil : folder(for: projectPath).appendingPathComponent("\(session).\(Format.fileExtension)")
+        guard UUID(uuidString: session) != nil else { return nil }
+        let folder = folder(for: projectPath), name = "\(session).\(Format.fileExtension)"
+        let own = folder.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: own.path) { return own }
+        // A worktree lives inside the project, so its folder name starts with that of the project and a hyphen.
+        let prefix = folder.lastPathComponent + "-"
+        let folders = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        return folders.sorted().lazy.filter { $0.hasPrefix(prefix) }
+            .map { self.root.appendingPathComponent($0).appendingPathComponent(name) }
+            .first { FileManager.default.fileExists(atPath: $0.path) } ?? own
     }
 
     /// The last messages of one file, reading at most `maxChatBytes` backwards.
