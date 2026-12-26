@@ -1,8 +1,8 @@
-"""The command buttons under a Claude pane carry the colours and separators of the bar on the Mac."""
+"""The command buttons under a Claude pane carry the colours and separators of the bar on the Mac and put their command ready without Enter."""
 
 import pytest
-from conftest import BASE, HOME
-from playwright.sync_api import Page, expect
+from conftest import BASE, CLAUDE_PANE, CLAUDE_REF, HOME, until
+from playwright.sync_api import Locator, Page, expect
 
 COMMANDS = [
     {'title': 'clear', 'command': '/clear'},
@@ -41,3 +41,56 @@ def test_a_light_colour_gets_black_text(buttons):
 def test_one_separator_stands_right_before_the_separated_button(buttons, page: Page):
     expect(page.locator('.commands .sep')).to_have_count(1)
     expect(page.locator('.commands .sep + button')).to_have_text('handoff')
+
+
+def sends(posts: list) -> list[dict]:
+    return [body for path, body in posts if path == '/api/send']
+
+
+def sent(page: Page, posts: list) -> tuple[str, bool]:
+    """The text and submit of the one send the page made."""
+    until(page, lambda: len(sends(posts)) == 1)
+    return sends(posts)[0]['text'], sends(posts)[0]['submit']
+
+
+def stuur(page: Page, pane: str, placeholder: str, text: str = '') -> None:
+    """Opens the pane, fills its field and taps Stuur."""
+    page.goto(f'{BASE}/#/p/p1/{pane}/0')
+    page.get_by_placeholder(placeholder).fill(text)
+    page.get_by_role('button', name='Stuur').click()
+
+
+def test_a_tap_on_a_button_puts_the_command_ready_without_enter(buttons: Locator, page: Page, posts: list) -> None:
+    buttons.nth(1).click()
+    assert sent(page, posts) == ('/hp:build ', False)
+    assert sends(posts)[0]['pane'] == {'project': 'p1', 'pane': CLAUDE_REF}
+
+
+def test_stuur_with_an_empty_field_at_claude_sends_only_enter(page: Page, posts: list) -> None:
+    stuur(page, 'claude', 'Bericht aan Claude')
+    assert sent(page, posts) == ('', True)
+
+
+def test_stuur_with_only_spaces_at_claude_sends_only_enter(page: Page, posts: list) -> None:
+    stuur(page, 'claude', 'Bericht aan Claude', '   ')
+    assert sent(page, posts) == ('', True)
+
+
+def test_stuur_with_text_sends_the_text_with_enter(page: Page, posts: list) -> None:
+    stuur(page, 'claude', 'Bericht aan Claude', 'doe maar')
+    assert sent(page, posts) == ('doe maar', True)
+
+
+def test_stuur_with_an_empty_field_at_an_open_choice_sends_nothing(
+    page: Page, posts: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(CLAUDE_PANE, 'choice', {'question': 'Welke?', 'labels': ['Een', 'Twee'], 'fingerprint': 'f1'})
+    stuur(page, 'claude', 'Antwoord als tekst')
+    page.wait_for_timeout(300)
+    assert sends(posts) == []
+
+
+def test_stuur_with_an_empty_field_at_a_shell_sends_nothing(page: Page, posts: list) -> None:
+    stuur(page, 'shell', 'Commando')
+    page.wait_for_timeout(300)
+    assert sends(posts) == []
