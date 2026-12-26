@@ -32,13 +32,39 @@ public struct PhoneProject: Codable, Hashable, Sendable {
     public var gitDot: GitDot?
     /// In layout order.
     public var panes: [PhonePane]
+    /// The number of the issue whose pane the Mac shows for the project; left out without one.
+    public var issue: String?
 
-    public init(_ project: Project, state: AttentionState, gitDot: GitDot?, panes: [PhonePane]) {
+    public init(_ project: Project, state: AttentionState, gitDot: GitDot?, panes: [PhonePane], issue: String? = nil) {
         id = project.id
         name = project.name
         self.state = state
         self.gitDot = gitDot
         self.panes = panes
+        self.issue = issue
+    }
+}
+
+/// The mail of an issue as a page in the frame of the tab Issue.
+public enum PhoneIssuePage {
+    /// What the Mac and the phone say when Janitor does not give the mail.
+    public static let unreadableText = "Het issue kon niet geladen worden"
+
+    /// The page when Janitor does not give the mail.
+    public static let unreadable = """
+        <!doctype html><html lang="nl"><head><meta charset="utf-8">\
+        <meta name="viewport" content="width=device-width, initial-scale=1"></head>\
+        <body style="font: 16px -apple-system, sans-serif"><p>\(unreadableText)</p></body></html>
+        """
+
+    /// Puts `<base target="_blank">` in the page so a link opens in a new tab: right after `<head>`, without one
+    /// after the doctype and never before it, because the mail then loses its layout.
+    public static func openingLinksInNewTab(_ html: String) -> String {
+        let place = html.firstRange(of: #/<head(\s[^>]*)?>/#.ignoresCase())
+            ?? html.firstRange(of: #/<!doctype[^>]*>/#.ignoresCase())
+        var html = html
+        html.insert(contentsOf: #"<base target="_blank">"#, at: place?.upperBound ?? html.startIndex)
+        return html
     }
 }
 

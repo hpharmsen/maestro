@@ -739,3 +739,56 @@ private func worktreeFolder(of folder: URL) throws -> URL {
     try write(conversation.text, to: other, name: "\(sessionA).jsonl")
     #expect(reader.chat(projectPath: projectPath, session: sessionA).isEmpty)
 }
+
+// MARK: - Pasted text
+
+/// A pasted text as Claude Code writes it: a tag line, the text and a closing tag line that carries the id too.
+private func pasted(_ text: String, id: String = "6511") -> String {
+    "<pasted_content id=\"\(id)\">\n\(text)\n</pasted_content id=\"\(id)\">"
+}
+
+@Test func pastedTextShowsWithoutItsTagLines() throws {
+    var conversation = Conversation()
+    conversation.user(pasted("eerste regel\ntweede regel"))
+    #expect(try read(conversation).turns == [turn("eerste regel\ntweede regel", nil)])
+    #expect(lines(try chat(conversation)) == lines(hp("eerste regel\ntweede regel")))
+}
+
+@Test func textAroundPastedTextStays() throws {
+    var conversation = Conversation()
+    conversation.user("kijk hiernaar\n" + pasted("geplakte regel") + "\nwat vind je ervan?")
+    #expect(try read(conversation).turns == [turn("kijk hiernaar\ngeplakte regel\nwat vind je ervan?", nil)])
+}
+
+@Test func messageOfOnlyPasteTagsDoesNotCount() throws {
+    var conversation = Conversation()
+    conversation.user("maak de knop blauw")
+    let answer = conversation.claude("De knop is blauw.")
+    conversation.user("<pasted_content id=\"6511\">\n</pasted_content id=\"6511\">")
+    let transcript = try read(conversation)
+    #expect(transcript.turns == [turn("maak de knop blauw", "De knop is blauw.")])
+    #expect(transcript.lastMessageUUID == answer)
+    #expect(lines(try chat(conversation)) == lines(hp("maak de knop blauw"), claude("De knop is blauw.")))
+}
+
+@Test func pasteTagInATextOfClaudeStays() throws {
+    let answer = "Zo ziet de tag eruit:\n<pasted_content id=\"1\">\nen dan de tekst."
+    var conversation = Conversation()
+    conversation.user("hoe bewaar je geplakte tekst?")
+    conversation.claude(answer)
+    #expect(try read(conversation).turns == [turn("hoe bewaar je geplakte tekst?", answer)])
+    #expect(lines(try chat(conversation)) == lines(hp("hoe bewaar je geplakte tekst?"), claude(answer)))
+}
+
+@Test func twoPastedTextsWithLettersInTheIdBothLoseTheirTagLines() throws {
+    var conversation = Conversation()
+    conversation.user(pasted("eerste blok", id: "991f") + "\nen ook\n" + pasted("tweede blok", id: "a0B3"))
+    #expect(try read(conversation).turns == [turn("eerste blok\nen ook\ntweede blok", nil)])
+}
+
+@Test func pasteTagInTheMiddleOfALineStays() throws {
+    let text = "de tag <pasted_content id=\"6511\"> staat in het bestand"
+    var conversation = Conversation()
+    conversation.user(text)
+    #expect(try read(conversation).turns == [turn(text, nil)])
+}

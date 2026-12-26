@@ -23,10 +23,13 @@ public enum ChoiceScreen {
     /// What the phone asks for.
     public enum Action: Equatable, Sendable {
         case text, command, choose(Int)
+        /// No text: only Enter, which sends what stands on the prompt of Claude.
+        case enter
 
-        /// Text from the phone: a leading `/` is a slash command, but only for Claude; a shell gets it as a line.
+        /// Text from the phone: empty is only Enter; a leading `/` is a slash command, but only for Claude; a shell
+        /// gets it as a line.
         public init(text: String, in kind: PaneKind) {
-            self = kind == .claude && text.hasPrefix("/") ? .command : .text
+            self = text.isEmpty ? .enter : kind == .claude && text.hasPrefix("/") ? .command : .text
         }
     }
 
@@ -79,6 +82,8 @@ public enum ChoiceScreen {
         guard paneThen == paneNow else { return .conflict }
         if kind == .shell { return action == .text ? .send : .refuse }
         guard hasSession else { return .refuse }
+        // Only for a plain prompt: in a dialog the Enter would pick the option that is selected.
+        if action == .enter, screen != .nothing { return .refuse }
         switch screen {
         case .trustDialog, .answerOnMac:
             return .refuse
@@ -89,6 +94,7 @@ public enum ChoiceScreen {
             switch action {
             case .text: return freeTextKey.map { .freeText(key: $0) } ?? .refuse
             case .command: return .conflict
+            case .enter: return .refuse
             case let .choose(index): return choice.labels.indices.contains(index) ? .keys(keys(forOption: index)) : .refuse
             }
         case .nothing:

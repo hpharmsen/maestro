@@ -201,3 +201,38 @@ private func object(_ value: some Encodable) throws -> [String: Any] {
     #expect(try object(PhoneFileSaved(version: "def")) as? [String: String] == ["version": "def"])
     #expect(try object(PhoneFileConflict()) as? [String: AnyHashable] == ["error": "Het bestand is veranderd", "changed": true])
 }
+
+// MARK: - Tab Issue
+
+@Test func aProjectSendsItsIssueOnlyWhenItsPaneIsShown() throws {
+    let garden = project("demo-garden")
+    #expect(try object(PhoneProject(garden, state: .idle, gitDot: nil, panes: [], issue: "00011"))["issue"] as? String == "00011")
+    #expect(try object(PhoneProject(garden, state: .idle, gitDot: nil, panes: []))["issue"] == nil)
+}
+
+private let base = #"<base target="_blank">"#
+
+@Test func theBaseTagComesRightAfterTheHead() {
+    #expect(PhoneIssuePage.openingLinksInNewTab("<!doctype html><html><head><title>x</title></head><body></body></html>")
+        == "<!doctype html><html><head>\(base)<title>x</title></head><body></body></html>")
+}
+
+@Test func aHeadWithCapitalsAndAttributesTakesTheBaseTagToo() {
+    #expect(PhoneIssuePage.openingLinksInNewTab(#"<!DOCTYPE html><HTML><HEAD lang="nl"><TITLE>x</TITLE></HEAD></HTML>"#)
+        == #"<!DOCTYPE html><HTML><HEAD lang="nl">\#(base)<TITLE>x</TITLE></HEAD></HTML>"#)
+}
+
+@Test func aHeaderIsNoHead() {
+    #expect(PhoneIssuePage.openingLinksInNewTab("<!doctype html><body><header>x</header></body>")
+        == "<!doctype html>\(base)<body><header>x</header></body>")
+}
+
+@Test func withoutHeadTheBaseTagComesAfterTheDoctypeNeverBeforeIt() {
+    #expect(PhoneIssuePage.openingLinksInNewTab("<!DOCTYPE html>\n<html><body><p>x</p></body></html>")
+        == "<!DOCTYPE html>\(base)\n<html><body><p>x</p></body></html>")
+}
+
+@Test func withoutHeadAndDoctypeTheBaseTagComesFirst() {
+    #expect(PhoneIssuePage.openingLinksInNewTab("<p>x</p>") == "\(base)<p>x</p>")
+    #expect(PhoneIssuePage.openingLinksInNewTab("") == base)
+}

@@ -34,6 +34,10 @@ extension JanitorIssue {
 
     public static func prefill(for id: String) -> String { "/janitor \(id)\n" }
 
+    /// Empties the prompt before the command: Ctrl+U four times. One takes the text before the cursor on its
+    /// line, or the line break when that line is empty, so four cover the two lines of an issue put ready earlier.
+    public static let clearPrompt = String(repeating: "\u{15}", count: 4)
+
     /// The project or the folder of the issue. The finding of a security issue goes first when it lies inside
     /// the folder of a project; else the project path of Janitor counts, which must be known and exist.
     /// Without a project on or above that path the project with the name Janitor uses is the route: Janitor

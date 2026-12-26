@@ -126,3 +126,7 @@ func issueWithoutProjectPathGivesAReason(path: String) {
     #expect(issue().prefill == "/janitor 00364\n")
     #expect(JanitorIssue.prefill(for: "00012") == "/janitor 00012\n")
 }
+
+@Test func clearPromptIsFourTimesControlU() {
+    #expect(JanitorIssue.clearPrompt == "\u{15}\u{15}\u{15}\u{15}")
+}

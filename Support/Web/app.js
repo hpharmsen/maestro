@@ -48,6 +48,10 @@ function filesHash(project, path) {
   return `#/p/${encodeURIComponent(project)}/files${path ? '/' + path.split('/').map(encodeURIComponent).join('/') : ''}`;
 }
 
+function issueHash(project) {
+  return `#/p/${encodeURIComponent(project)}/issue`;
+}
+
 function parentPath(path) {
   return path.split('/').slice(0, -1).join('/');
 }
@@ -161,6 +165,7 @@ function route() {
       return { name: 'pane', project: parts[1], kind: parts[2], index, key: `pane/${parts[1]}/${parts[2]}/${index}` };
     }
     // One key for every path, so another path refills the parts instead of building the page again (KTD11).
+    if (parts[2] === 'issue') return { name: 'issue', project: parts[1], key: `issue/${parts[1]}` };
     if (parts[2] === 'files') return { name: 'files', project: parts[1], path: parts.slice(3).join('/'), key: `files/${parts[1]}` };
     return { name: 'project', project: parts[1], key: `project/${parts[1]}` };
   }
@@ -219,6 +224,14 @@ const routes = {
     pending = false;
     renderPane(current, result.data);
   },
+  async issue(current, fresh) {
+    await loadHome();
+    if (!fresh()) return;
+    const project = findProject(current.project);
+    // The issue panel is closed on the Mac: back to the project.
+    if (!project || !project.issue) { location.replace(`#/p/${encodeURIComponent(current.project)}`); return; }
+    renderIssue(current, project);
+  },
   /** First the path itself; a folder lists itself, a file (or a gone one) lists the folder it is in. */
   async files(current, fresh) {
     const same = page && page.key === current.key;
@@ -252,7 +265,10 @@ function renderHome() {
     starting.has(project.id) ? el('span', { className: 'note', text: starting.get(project.id) }) : null));
   page = null;
   show(heading('Maestro'),
-    el('a', { className: 'row janitor', href: '#/janitor' }, el('span', { className: 'name', text: 'Janitor' }),
+    // The broom of the Janitor tile on the Mac: grey while nothing is open.
+    el('a', { className: 'row janitor', href: '#/janitor' },
+      el('img', { className: `icon${home.issues.length ? '' : ' idle'}`, alt: '', src: 'janitor.svg' }),
+      el('span', { className: `name${home.issues.length ? '' : ' muted'}`, text: 'Janitor' }),
       el('span', { className: 'count', text: String(home.issues.length) })),
     waiting.length ? el('h2', { text: 'Wacht op jou' }) : null, ...waiting,
     running.length ? el('h2', { text: 'Claude draait' }) : null, ...running,
@@ -334,7 +350,7 @@ function renderPane(current, view) {
   if (atBottom && !page.parts.composer.contains(document.activeElement)) window.scrollTo(0, document.body.scrollHeight);
 }
 
-/** The title with the project menu and the tabs: a tab per pane, then Bestanden (R170). */
+/** The title with the project menu and the tabs: a tab per pane, Issue while the Mac shows an issue, then Bestanden (R170). */
 function projectTop(project, current) {
   update('header', [project.name], () => [heading(project.name, '#/', hamburger([
     ['Stoppen', () => projectAction(project, '/api/stop', `${project.name} stoppen?`)],
@@ -344,16 +360,19 @@ function projectTop(project, current) {
   ]))]);
   const tab = (label, href, isCurrent, mark = null) =>
     el('a', { className: `tab${isCurrent ? ' current' : ''}`, href }, el('span', { text: label }), mark);
-  update('tabs', [project.panes, current.key], () => [
+  update('tabs', [project.panes, project.issue, current.key], () => [
     ...project.panes.map(pane => tab(paneLabel(pane.ref), paneHash(project.id, pane.ref),
       current.name === 'pane' && pane.ref.kind === current.kind && pane.ref.index === current.index, stateMark(pane.state))),
+    project.issue ? tab('Issue', issueHash(project.id), current.name === 'issue') : null,
     tab('Bestanden', filesHash(project.id, ''), current.name === 'files'),
   ]);
 }
 
-/** A button of the command bar in its colour from commands.txt, with a separator before it when the bar has one. */
+/** A button of the command bar in its colour from commands.txt, with a separator before it when the bar has one.
+    A tap puts the command and a space on the prompt of Claude, without Enter. */
 function commandButton(current, view, command) {
-  const button = el('button', { type: 'button', text: command.title, disabled: pending, onclick: () => send(current, view, command.command) });
+  const button = el('button', { type: 'button', text: command.title, disabled: pending,
+    onclick: () => send(current, view, `${command.command} `, false) });
   if (/^#[0-9a-f]{6}$/i.test(command.color || '')) {
     button.style.background = command.color;
     button.style.color = isLight(command.color) ? '#000' : '#fff';
@@ -510,7 +529,9 @@ function composer(current, view, claude) {
   const form = page.parts.composer;
   form.onsubmit = event => {
     event.preventDefault();
-    if (field.value.trim()) send(current, page.view, field.value, field);
+    // An empty field sends only Enter to a Claude without an open choice, for what stands ready on its prompt.
+    const text = field.value.trim() ? field.value : '';
+    if (text || (claude && !page.view.choice)) send(current, page.view, text, true, field);
   };
   return [claude && !view.choice ? attach(current, view) : null, field, button];
 }
@@ -530,9 +551,10 @@ function attach(current, view) {
   return el('label', { className: 'attach', text: '+', ariaLabel: 'Bijlage' }, input);
 }
 
-/** Sends text or a command to the pane with the fingerprint of the choice it showed; `field` is emptied when it went. */
-function send(current, view, text, field = null) {
-  const body = { pane: view.pane, paneID: view.paneID, fingerprint: view.choice ? view.choice.fingerprint : null, text, submit: true };
+/** Sends text or a command to the pane with the fingerprint of the choice it showed, with Enter when `submit`;
+    `field` is emptied when it went. */
+function send(current, view, text, submit, field = null) {
+  const body = { pane: view.pane, paneID: view.paneID, fingerprint: view.choice ? view.choice.fingerprint : null, text, submit };
   act('/api/send', body, () => {
     if (!field) return;
     drafts.delete(current.key);
@@ -583,6 +605,20 @@ async function renameProject(project) {
   const result = await post('/api/rename', { project: project.id, name });
   if (result.ok) refresh();
   else alert(errorText(result));
+}
+
+// Issue
+
+/** The tab Issue: the frame is built once per issue, so an ask of /api/home does not load it again. */
+function renderIssue(current, project) {
+  if (!page || page.key !== current.key) {
+    const parts = { header: el('div'), tabs: el('nav', { className: 'tabs' }), frame: el('div') };
+    page = { key: current.key, parts, signatures: {} };
+    show(el('div', { className: 'pinned' }, parts.header, parts.tabs), parts.frame);
+  }
+  projectTop(project, current);
+  update('frame', [project.issue], () => [el('iframe', { className: 'issue-frame', title: `Issue ${project.issue}`,
+    src: `/api/janitor/issue?project=${encodeURIComponent(project.id)}` })]);
 }
 
 // Files (R170 to R179, R185)
@@ -852,17 +888,15 @@ async function closeIssue(issue) {
   refresh();
 }
 
-/** Opens the issue like the Mac, with '/janitor <nr> ' ready in the Claude pane, and shows that pane (R156). */
+/** Opens the issue like the Mac, with '/janitor <nr> ' ready in the Claude pane, and shows the tab Issue (R156). */
 async function openIssue(issue) {
   opening.add(issue.id);
   renderJanitor();
   const result = await post('/api/janitor/open', { issue: issue.id });
   opening.delete(issue.id);
   const place = result.data;
-  if (result.ok && place && place.project && place.pane) {
-    location.hash = paneHash(place.project, place.pane);
-  } else if (result.ok && place && place.project) {
-    location.hash = `#/p/${encodeURIComponent(place.project)}`;
+  if (result.ok && place && place.project) {
+    location.hash = issueHash(place.project);
   } else {
     renderJanitor();
     alert(errorText(result));
