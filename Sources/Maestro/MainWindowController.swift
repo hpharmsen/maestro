@@ -575,14 +575,14 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
     }
 
     /// Puts the command of an issue on the prompt of the bottom Claude pane, once that pane takes input (R94).
-    /// A click on an issue never adds a pane.
+    /// A click on an issue never adds a pane. What stood on the prompt goes first, so an earlier issue is replaced.
     private func prefill(_ issue: JanitorIssue, in project: Project) {
         let id = project.id
         guard let bottom = sessions.panes(of: id, kind: .claude).last?.spec.pane else { return }
         sessions.whenReady(bottom) { [weak self, sessions] _ in
             // The issue was closed or replaced meanwhile.
             guard self?.info.issue(id) == issue.id else { return }
-            sessions.prefill(issue.prefill, in: bottom)
+            sessions.prefill(issue.prefill, in: bottom, clearingFirst: true)
         }
     }
 

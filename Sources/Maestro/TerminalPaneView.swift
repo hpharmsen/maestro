@@ -118,16 +118,23 @@ final class TerminalPaneView: LocalProcessTerminalView {
 
     /// Puts text on the prompt, without Enter, and takes the focus unless `takeFocus` is false. It goes in as a
     /// paste, bracketed where the program asked for that: Claude dropped a typed line feed, a pasted one stays.
-    func prefill(_ text: String, takeFocus: Bool = true) {
-        pasteText(text)
+    /// An empty text pastes nothing. With `clearingFirst` the prompt is emptied and the paste follows a moment later.
+    func prefill(_ text: String, takeFocus: Bool = true, clearingFirst: Bool = false) {
         if takeFocus { window?.makeFirstResponder(self) }
+        guard !text.isEmpty else { return }
+        guard clearingFirst else { return pasteText(text) }
+        send(txt: JanitorIssue.clearPrompt)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keyStep) { [weak self] in self?.pasteText(text) }
     }
+
+    /// The wait between keys and a paste that Claude Code must not take as one input.
+    private static let keyStep = 0.1
 
     /// Sends Enter after a prefill, unless `stop` returns true right before it. Claude Code takes an Enter that
     /// arrives together with a paste as part of the paste and leaves the text on the prompt, so the Enter
     /// follows a moment later.
     func submit(unless stop: (@MainActor () -> Bool)? = nil) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keyStep) { [weak self] in
             guard let self, stop?() != true else { return }
             send(txt: "\r")
         }

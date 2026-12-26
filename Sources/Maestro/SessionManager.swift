@@ -133,8 +133,11 @@ import SwiftTerm
         if view(of: pane)?.process.running == true { waiting[pane] = work }
     }
 
-    /// Puts text on the prompt of a pane, without Enter, and gives the pane the focus.
-    func prefill(_ text: String, in pane: PaneID) { view(of: pane)?.prefill(text) }
+    /// Puts text on the prompt of a pane, without Enter, and gives the pane the focus; with `clearingFirst` the
+    /// prompt is emptied first.
+    func prefill(_ text: String, in pane: PaneID, clearingFirst: Bool = false) {
+        view(of: pane)?.prefill(text, clearingFirst: clearingFirst)
+    }
 
     /// Puts text on the prompt of a pane where Claude takes input, with the focus unless `takeFocus` is false;
     /// with `submit` Enter follows, unless `stop` says no right before it. False for a pane without session
