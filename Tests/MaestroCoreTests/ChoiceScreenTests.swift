@@ -409,6 +409,23 @@ func aShellTakesTextWhateverTheScreen(screen: ChoiceScreen.Reading) {
     #expect(decide(screen: screen, kind: .shell, .choose(0)) == .refuse)
 }
 
+@Test func anEmptyTextIsOnlyEnter() {
+    #expect(ChoiceScreen.Action(text: "", in: .claude) == .enter)
+    #expect(ChoiceScreen.Action(text: "", in: .shell) == .enter)
+}
+
+@Test func onlyEnterGoesToAPlainPromptOfClaude() {
+    #expect(decide(.enter) == .send)
+    #expect(decide(session: false, .enter) == .refuse)
+}
+
+@Test func onlyEnterIsRefusedByAShellAndAtAnOpenChoice() {
+    #expect(decide(kind: .shell, .enter) == .refuse)
+    #expect(decide(shown: shown.fingerprint, screen: ChoiceScreen.read(askColor()), .enter) == .refuse)
+    #expect(decide(screen: plan, .enter) == .refuse)
+    #expect(decide(shown: ChoiceScreen.panelChoice.fingerprint, screen: .panel("Usage"), .enter) == .refuse)
+}
+
 @Test func aSlashIsACommandOnlyForClaude() {
     #expect(ChoiceScreen.Action(text: "/clear", in: .claude) == .command)
     #expect(ChoiceScreen.Action(text: "/usr/bin/true", in: .shell) == .text)
