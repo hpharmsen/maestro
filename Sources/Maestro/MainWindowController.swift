@@ -567,6 +567,9 @@ final class MainWindowController: NSWindowController, NSSplitViewDelegate {
         return .opened(PaneRef(kind: .claude, index: sessions.panes(of: project.id, kind: .claude).count - 1))
     }
 
+    /// The number of the issue whose pane the project shows; nil without issue pane.
+    func issueShown(in id: Project.ID) -> String? { issuePanes[id] == nil ? nil : info.issue(id) }
+
     /// The x of the issue pane: takes it away; the issue itself stays open.
     @objc func closeIssuePane(_ sender: Any?) {
         guard let id = store.selectedID else { return }

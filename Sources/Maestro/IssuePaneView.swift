@@ -1,4 +1,5 @@
 import AppKit
+import MaestroCore
 import WebKit
 
 /// Shows one Janitor issue as it stands in the mail, between the shell and the Claude column: a bar with the number,
@@ -42,7 +43,7 @@ final class IssuePaneView: NSView, WKNavigationDelegate {
 
     /// Shows the document of the issue, or that there is none.
     func show(html: String?) {
-        status.stringValue = "Het issue kon niet geladen worden"
+        status.stringValue = PhoneIssuePage.unreadableText
         status.isHidden = html != nil
         web.isHidden = html == nil
         if let html { web.loadHTMLString(html, baseURL: nil) }

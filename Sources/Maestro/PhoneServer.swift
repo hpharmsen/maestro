@@ -14,6 +14,7 @@ final class PhoneServer: HTTPHandler, Sendable {
         "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
         "app.css": "text/css; charset=utf-8", "sw.js": "text/javascript; charset=utf-8",
         "manifest.webmanifest": "application/manifest+json", "icon-180.png": "image/png", "icon-512.png": "image/png",
+        "janitor.svg": "image/svg+xml",
     ]
     /// No inline script and no frame around the app; on every answer, so no page can be framed (KTD13).
     private static let securityHeaders: HTTPHeaders = [
@@ -21,6 +22,11 @@ final class PhoneServer: HTTPHandler, Sendable {
         HTTPHeader("X-Frame-Options"): "DENY",
         HTTPHeader("X-Content-Type-Options"): "nosniff",
     ]
+
+    /// For the mail of an issue, which is material from outsiders: no script, no fetch, images only when embedded,
+    /// a link only in a new tab, and only the web app itself may frame it.
+    private static let issuePolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; "
+        + "sandbox allow-popups allow-popups-to-escape-sandbox"
 
     private let port: Int
     /// `MAESTRO_PORT` is set: loopback is a valid host and no Tailscale login is needed (KTD2).
@@ -84,6 +90,7 @@ final class PhoneServer: HTTPHandler, Sendable {
                 return error(400, "Onleesbare vraag")
             }
             return reply(await bridge.closeIssue(request))
+        case ("GET", "/api/janitor/issue"): return await issue(request)
         case ("GET", "/api/push/key"): return reply(await MainActor.run { [bridge] in bridge.pushKey() })
         case ("POST", "/api/push/subscribe"):
             return await act(body) { (bridge, request: PushSubscription) in bridge.subscribe(request) }
@@ -175,6 +182,15 @@ final class PhoneServer: HTTPHandler, Sendable {
     ) async -> HTTPResponse {
         guard let request = try? JSONDecoder().decode(Request.self, from: body) else { return error(400, "Onleesbare vraag") }
         return reply(await MainActor.run { [bridge] in action(bridge, request) })
+    }
+
+    /// The mail of the issue whose pane the Mac shows for the project, for the frame of the tab Issue; waits for
+    /// Janitor like closing an issue does.
+    private func issue(_ request: HTTPRequest) async -> HTTPResponse {
+        guard let project = request.query["project"].flatMap(UUID.init(uuidString:)) else { return error(400, "Onvolledige vraag") }
+        guard let html = await bridge.issueHTML(project) else { return error(404, "Dit project toont geen issue") }
+        return response(200, Data(PhoneIssuePage.openingLinksInNewTab(html).utf8), type: "text/html; charset=utf-8",
+                        policy: Self.issuePolicy, frameOptions: "SAMEORIGIN")
     }
 
     // MARK: Project files
@@ -272,11 +288,14 @@ final class PhoneServer: HTTPHandler, Sendable {
 
     private func error(_ status: Int, _ message: String) -> HTTPResponse { json(PhoneError(error: message), status: status) }
 
-    /// An answer with the security headers; `policy` replaces the standard Content-Security-Policy.
-    private func response(_ status: Int, _ body: Data, type: String?, policy: String? = nil) -> HTTPResponse {
+    /// An answer with the security headers; `policy` replaces the standard Content-Security-Policy and
+    /// `frameOptions` the standard X-Frame-Options.
+    private func response(_ status: Int, _ body: Data, type: String?, policy: String? = nil,
+                          frameOptions: String? = nil) -> HTTPResponse {
         var headers = Self.securityHeaders
         if let type { headers[.contentType] = type }
         if let policy { headers[HTTPHeader("Content-Security-Policy")] = policy }
+        if let frameOptions { headers[HTTPHeader("X-Frame-Options")] = frameOptions }
         headers[.cacheControl] = "no-store"
         return HTTPResponse(statusCode: HTTPStatusCode(status, phrase: HTTPURLResponse.localizedString(forStatusCode: status)),
                             headers: headers, body: body)

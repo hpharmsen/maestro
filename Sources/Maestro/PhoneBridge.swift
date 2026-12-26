@@ -84,8 +84,15 @@ struct PhonePaneSnapshot: Sendable {
         return PhoneHome(projects: store.projects, status: store.status(of:), waiting: tracker.waitingPanes(),
                          issues: issues, commands: CommandBar.parse(commands.text)) { [self] project in
             PhoneProject(project, state: tracker.state(of: project.id), gitDot: info.info(project.id).git?.dot,
-                         panes: tabs(of: project.id))
+                         panes: tabs(of: project.id), issue: window.issueShown(in: project.id))
         }
+    }
+
+    /// The mail of the issue whose pane the Mac shows for the project, read again from Janitor; nil without issue
+    /// pane. A mail Janitor does not give is a page that says so.
+    func issueHTML(_ project: Project.ID) async -> String? {
+        guard let issue = window.issueShown(in: project) else { return nil }
+        return await janitor.html(issue) ?? PhoneIssuePage.unreadable
     }
 
     /// A pane at its place; 404 when the project does not run or the slot is empty.
@@ -121,6 +128,7 @@ struct PhonePaneSnapshot: Sendable {
     // MARK: Actions
 
     /// Text to a pane: a shell types it, Claude gets it pasted with Enter, or in the free-text field of an open choice.
+    /// An empty text pastes nothing, so with `submit` Claude gets only the Enter.
     func send(_ request: PhoneSendRequest) -> PhoneReply {
         if window.closing.contains(request.pane.project) { return .closing }
         // A command button sends a slash command; it never answers an open choice (KTD8).
