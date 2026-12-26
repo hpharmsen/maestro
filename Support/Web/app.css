@@ -106,6 +106,8 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
   display: flex; align-items: center; justify-content: center;
   background: var(--soft); color: var(--muted); font-size: 14px; font-weight: 600;
 }
+/* The Janitor icon without open issues, like the tile on the Mac */
+.icon.idle { filter: grayscale(1); opacity: .45; }
 
 /* Markers like the tile */
 .marks { display: flex; align-items: center; gap: 6px; flex: none; }
@@ -223,6 +225,10 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 .issue .severity.medium { color: var(--medium); }
 .issue .description { overflow-wrap: anywhere; margin-top: 5px; }
 .issue .action { display: flex; gap: 6px; margin-top: 5px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+
+/* The tab Issue: the mail in a frame that fills the screen under the tabs and scrolls on its own; a mail is made for white */
+.issue-frame { display: block; width: 100%; height: calc(100dvh - 130px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  margin-top: 8px; border: 0; background: #fff; }
 
 /* Files: breadcrumbs under the tabs, then the list, or the open file in its place on a narrow screen (R185) */
 .crumbs { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 15px; color: var(--muted); overflow-wrap: anywhere; }
