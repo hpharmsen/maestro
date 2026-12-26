@@ -70,6 +70,16 @@ private enum Format {
         return [name, content(of: commandArgs, in: text)].compactMap { $0 }.joined(separator: " ")
     }
 
+    /// A line that is only the opening or closing tag of a pasted text; the closing tag carries the id too.
+    private static let pasteTagLine = #"^\s*</?pasted_content id="[0-9A-Za-z]+">\s*$"#
+
+    /// A message of HP without the tag lines around a pasted text; the pasted text itself stays.
+    static func withoutPasteTags(_ text: String) -> String {
+        text.components(separatedBy: "\n")
+            .filter { $0.range(of: pasteTagLine, options: .regularExpression) == nil }
+            .joined(separator: "\n")
+    }
+
     /// The text between `<tag>` and `</tag>`; nil without both.
     private static func content(of tag: String, in text: String) -> String? {
         guard let open = text.range(of: "<\(tag)>"), let close = text.range(of: "</\(tag)>", range: open.upperBound..<text.endIndex) else { return nil }
@@ -107,7 +117,7 @@ private struct TranscriptLine {
                   (json[Format.origin] as? [String: Any])?[Format.kind] as? String != Format.taskNotification,
                   !blocks.contains(where: { $0[Format.type] as? String == Format.toolResult }) else { return nil }
             kind = .user
-            let raw = message[Format.content] as? String ?? blockText
+            let raw = Format.withoutPasteTags(message[Format.content] as? String ?? blockText)
             text = Format.slashCommand(raw) ?? raw
         case (Format.assistant, _):
             guard message[Format.model] as? String != Format.synthetic, json[Format.isApiErrorMessage] as? Bool != true else { return nil }
