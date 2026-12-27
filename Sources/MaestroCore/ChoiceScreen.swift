@@ -173,9 +173,27 @@ public enum ChoiceScreen {
     /// The rows from the last separator: the question that asks to proceed, then the options.
     private static func planApproval(_ rows: [String]) -> Reading {
         let (question, options) = parse(rows[...])
-        guard question.contains("Would you like to proceed?") else { return .nothing }
+        guard question.contains("Would you like to proceed?") else { return permission(rows) }
         guard let free = options.firstIndex(where: { $0.label.hasPrefix("Tell Claude what to change") }) else { return .answerOnMac }
         return choice(question, options.enumerated().filter { $0.offset != free }.map(\.element), free: options[free])
+    }
+
+    /// A permission prompt for one tool: below the separator what Claude wants to do, then `Do you want to ...?` and
+    /// the options, without a free-text field. The options are read from that question on, so a numbered row in a
+    /// command or a file is never one. A row as wide as the pane continues on the next.
+    private static func permission(_ rows: [String]) -> Reading {
+        guard let start = rows.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("Do you want to") })
+        else { return .nothing }
+        let (question, options) = parse(rows[start...])
+        guard question.hasSuffix("?") else { return .nothing }
+        let width = rows.map(\.count).max() ?? 0
+        var asked = "", joins = false
+        for row in rows[..<start] where !row.allSatisfy({ $0 == " " || $0 == "─" || $0 == "╌" }) {
+            let text = row.trimmingCharacters(in: .whitespaces).trimmingPrefix("│").trimmingCharacters(in: .whitespaces)
+            asked += (joins ? "" : "\n") + text
+            joins = row.count == width
+        }
+        return choice((asked + "\n" + question).trimmingCharacters(in: .newlines), options, free: nil)
     }
 
     private static func choice(_ question: String, _ buttons: [Option], free: Option?, step: String? = nil) -> Reading {
