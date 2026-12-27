@@ -45,7 +45,7 @@ The icon is drawn by `scripts/make-icon.swift`; `Support/AppIcon.icns` is its ou
 | `SummaryWriter.swift` | Decides whether a summary is needed, has `claude` write it and stores it; `LockedClaude`, the locked-down `claude` call |
 | `SummaryQueue.swift` | The projects that wait for a summary, one at a time |
 | `ProjectInfoStore.swift` | The memory of the strip and the tiles: the data per project, open or closed, the round that fetches the git state of every project in the bar, the moments for a summary, and the Janitor issue and message of a project |
-| `JanitorIssue.swift` | One issue as `janitor list --json` prints it, its short description, and the two groups of the list in their order |
+| `JanitorIssue.swift` | One issue as `janitor list --json` prints it, its short description, the two groups of the list in their order, and when it last changed as the Mac and the phone show it |
 | `JanitorClient.swift` | Finds the `janitor` CLI, reads the list, reads one issue as JSON or as HTML and closes an issue; `JanitorError`, `JanitorIssueDetail` and `JanitorCloseResult` |
 | `JanitorSummary.swift` | The summary of one issue: which issues need one, the input for the model, reading its answer, and the file `janitor-summaries.json` |
 | `IssueRouting.swift` | From an issue to its project or folder (`route`), the command it puts ready, and the keys that empty the prompt before it (`clearPrompt`) |
