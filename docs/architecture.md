@@ -323,6 +323,30 @@ Ready to submit your answers?
 - A digit picks at once: `2` approved (`busy`, the file was written, the bottom row then read `⏸ manual mode on`).
 - The route to the free-text field is `3`: `❯` moves to `3. Tell Claude what to change` without an event. A paste then replaces that label (`❯ 3. Only list 5 plants`), and Enter sends it as feedback: one `busy` line, then Claude wrote a new plan and a new approval opened with `waiting`.
 
+**Permission prompt for one tool.** Recorded in tmux at 122 by 42 with `--permission-mode default`. Below a separator stands what Claude wants to do, in parts divided by rows of `╌`, then a question that starts with `Do you want to`, the options and a footer. There is no free-text field. Entering a worktree outside `.claude/worktrees/` (the reason is shortened here with `...`):
+
+```
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Tool use
+ │ Creates an isolated worktree (via git or configured hooks) and switches the session into it
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ Entering worktree(/private/tmp/demo-garden/.worktrees/demo)
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ permission-root relocation to "/private/tmp/demo-garden/.worktrees/demo" ... outside .claude/worktrees/
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ Esc to cancel · Tab to amend
+```
+
+- A digit picks at once: `2` closed the prompt and the chat showed `Interrupted · What should Claude do instead?`.
+- A long path is cut at the width of the pane, in the middle of a word, and goes on in the next row after its `│`. The phone glues such rows together again.
+- A shell command shows `Bash command`, a description, the command between the rows of `╌`, and `Do you want to proceed?` with `1. Yes`, `2. Yes, and always allow access to <folder> from this project` (wrapped over three rows), `3. Yes, and switch to auto mode · auto mode handles these prompts for you` and `4. No`.
+- A new file shows `Create file`, the name, the content with line numbers (`  1 hi`), and `Do you want to create notes.md?` with `1. Yes`, `2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)` and `3. No`.
+- The phone shows everything below the separator as the question and the options as buttons. The options are read from the question on, so a numbered row in a command or a file is never a button.
+
 **The settings panel.** Recorded in tmux at 122 by 42. `/usage`, `/status` and `/config` open one panel with the tab bar `Settings  Status   Config   Usage   Stats`, below a row of `▔` and with no prompt below it. Nothing of it reaches the `.jsonl`. `/usage` runs past the bottom of the screen, so its footer `Esc to cancel` is not there; `/status` shows it. Esc closes the panel and brings the prompt back. The phone gets the rows from the tab bar down as `screen` instead of the chat, with one button `Sluiten` that sends Esc.
 
 **When the pane is scrolled back.** `.history(maximumScrollbackRows: -1)` returns exactly the live screen: in the shell pane, scrolled up 30 rows on the Mac side, `.viewport` captured rows 133 to 175 and `.history(-1)` rows 163 to 205, which start at `liveTopRow`; `.history(5)` added 5 rows of scrollback before it. The snapshot also carries `inputState`, with `applicationCursor`, `isAlternateBuffer`, `bracketedPasteMode` and `mouseMode`. For Claude this distinction is moot: the alternate screen has no scrollback, and because Claude asks for mouse reports the scroll wheel goes to Claude, which scrolls its own conversation and redraws the live screen. In that state:
@@ -333,7 +357,7 @@ Ready to submit your answers?
 
 So a choice read from the screen can be missing, or have no footer, while HP has scrolled Claude on the Mac; the reader sees no choice then, and a key sent then does not pick.
 
-Not observed: paste plus Enter in a multi-select question, a permission prompt for a single tool (the panes ran with `--dangerously-skip-permissions` at the time; they now run with `--permission-mode auto`, where such a prompt can appear), and a pane small enough that the approval question leaves the screen.
+Not observed: paste plus Enter in a multi-select question, `Tab to amend` in a permission prompt, a permission prompt whose content is longer than the screen, and a pane small enough that the approval question leaves the screen.
 
 ### Phone access, as observed with Tailscale 1.106.3
 
