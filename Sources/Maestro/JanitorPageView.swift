@@ -295,7 +295,7 @@ struct JanitorPageView: View {
                 Text(issue.status)
                     .foregroundStyle(issue.status == "awaiting-user" ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                     .layoutPriority(1)
-                Text(JanitorPageView.updatedText(issue.updated)).frame(width: 52, alignment: .trailing).layoutPriority(1)
+                Text(issue.updatedText()).frame(width: 52, alignment: .trailing).layoutPriority(1)
                 Group {
                     if isBusy {
                         ProgressView().controlSize(.small).scaleEffect(0.7)
@@ -345,18 +345,5 @@ struct JanitorPageView: View {
         Color(nsColor: NSColor(name: nil) { appearance in
             NSColor(Color(hex: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light))
         })
-    }
-
-    /// 'Last updated' of Janitor (`2026-11-22T15:20`): the time for today, else the day and the month.
-    static func updatedText(_ updated: String, now: Date = .now) -> String {
-        let parts = updated.split(separator: "T", maxSplits: 1)
-        let day = parts[0].split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 2, day.count == 3 else { return updated }
-        let today = Calendar.current.dateComponents([.year, .month, .day], from: now)
-        if day == [today.year, today.month, today.day] { return String(parts[1].prefix(5)) }
-        guard let date = Calendar.current.date(from: DateComponents(year: day[0], month: day[1], day: day[2])) else {
-            return String(parts[0])
-        }
-        return date.formatted(Date.FormatStyle(locale: Locale(identifier: "nl_NL")).day().month(.abbreviated))
     }
 }

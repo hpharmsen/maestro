@@ -77,7 +77,7 @@ struct PhonePaneSnapshot: Sendable {
             // What the Janitor page shows, with the subject until the summary is made (R155).
             return PhoneIssue(id: issue.id, project: project, place: issue.place,
                               severity: issue.isSecurity ? issue.severity : "", status: issue.status,
-                              updated: JanitorPageView.updatedText(issue.updated),
+                              updated: issue.updatedText(),
                               description: summary?.description ?? issue.shortDescription,
                               action: summary?.action ?? "", security: issue.isSecurity)
         }

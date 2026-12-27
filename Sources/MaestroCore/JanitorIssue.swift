@@ -60,6 +60,21 @@ public struct JanitorIssue: Codable, Equatable, Sendable, Identifiable {
         return line[prefix.upperBound...].trimmingCharacters(in: .whitespaces)
     }
 
+    /// 'Last updated' (`2026-11-22T15:20`): the time for today, else the day and the month.
+    public func updatedText(now: Date = .now) -> String {
+        // An empty `updated` splits into no parts at all, so count them before reading the first.
+        let parts = updated.split(separator: "T", maxSplits: 1)
+        guard parts.count == 2 else { return updated }
+        let day = parts[0].split(separator: "-").compactMap { Int($0) }
+        guard day.count == 3 else { return updated }
+        let today = Calendar.current.dateComponents([.year, .month, .day], from: now)
+        if day == [today.year, today.month, today.day] { return String(parts[1].prefix(5)) }
+        guard let date = Calendar.current.date(from: DateComponents(year: day[0], month: day[1], day: day[2])) else {
+            return String(parts[0])
+        }
+        return date.formatted(Date.FormatStyle(locale: Locale(identifier: "nl_NL")).day().month(.abbreviated))
+    }
+
     /// The two groups of the list, each with the lowest number first.
     public static func groups(_ issues: [JanitorIssue]) -> (errors: [JanitorIssue], security: [JanitorIssue]) {
         // The numbers have leading zeros of no fixed length, so they sort as numbers; one that is no number comes last.

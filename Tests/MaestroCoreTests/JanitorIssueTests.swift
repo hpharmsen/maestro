@@ -92,6 +92,24 @@ func outputThatIsNoListOfIssuesThrows(output: String) {
     #expect(groups.security.isEmpty)
 }
 
+// MARK: - Last updated
+
+/// 27 December 2026 at noon, in the time zone of the test machine.
+private let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 12))!
+
+@Test func updatedTodayShowsTheTime() {
+    #expect(issue("1", updated: "2026-12-27T15:20:00").updatedText(now: now) == "15:20")
+}
+
+@Test func updatedOnAnotherDayShowsTheDayAndTheMonth() {
+    #expect(issue("1", updated: "2026-11-22T15:20:00").updatedText(now: now) == "22 nov")
+}
+
+@Test(arguments: ["", " ", "T", "T15:20", "2026-11-22", "geen datum", "2026-xx-22T15:20"])
+func updatedThatIsNoDateAndTimeIsShownAsItIs(updated: String) {
+    #expect(issue("1", updated: updated).updatedText(now: now) == updated)
+}
+
 // MARK: - The short description
 
 @Test(arguments: [
