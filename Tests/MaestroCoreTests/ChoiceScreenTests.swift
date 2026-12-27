@@ -505,3 +505,81 @@ func anythingElseOnThePanelIsAConflict(action: ChoiceScreen.Action) {
     #expect(decide(shown: ChoiceScreen.panelChoice.fingerprint, screen: ChoiceScreen.read(usagePanel), action) == .conflict)
     #expect(decide(screen: ChoiceScreen.read(usagePanel), action) == .conflict)
 }
+
+// MARK: - Permission prompt
+
+private let worktree = "/private/tmp/demo-garden/vegetable-beds/north-side/raised-bed-with-carrots-and-leeks/.worktrees/toekomstbeeld-fase-1"
+
+/// Text in the box of a permission prompt: a `│` in front, cut at the width of the pane.
+private func boxed(_ text: String, width: Int = 122) -> [String] {
+    stride(from: 0, to: text.count, by: width - 3).map { " │ " + text.dropFirst($0).prefix(width - 3) }
+}
+
+/// The permission prompt for entering a worktree outside `.claude/worktrees/`.
+private let worktreePermission = rows("""
+    ⏺ Entering worktree(demo)
+
+    \(rule(122))
+     Tool use
+     │ Creates an isolated worktree (via git or configured hooks) and switches the session into it
+    \(rule(122, "╌"))
+    """) + boxed("Entering worktree(\(worktree))") + [rule(122, "╌")]
+    + boxed("permission-root relocation to \"\(worktree)\" — a model-supplied worktree outside .claude/worktrees/") + rows("""
+
+     Do you want to proceed?
+     ❯ 1. Yes
+       2. No
+
+     Esc to cancel · Tab to amend
+    """)
+
+/// The permission prompt for a shell command: the second label wraps over three rows.
+private let bashPermission = rows("""
+    \(rule(122))
+     Bash command
+     Maak leeg bestand hello.txt aan
+    \(rule(122, "╌"))
+     touch hello.txt
+     1. dit is geen optie
+    \(rule(122, "╌"))
+     Do you want to proceed?
+     ❯ 1. Yes
+       2. Yes, and always allow access to
+          /private/tmp/demo-garden/vegetable-beds/north-side/raised-bed-with-carrots-and-leeks-and-kale-and-beans from this
+          project
+       3. No
+
+     Esc to cancel · Tab to amend
+    """)
+
+@Test func aPermissionPromptIsAChoiceWithWhatIsAskedAndNoFreeText() throws {
+    let (found, key) = try #require(choice(ChoiceScreen.read(worktreePermission)))
+    #expect(found.question == """
+        Tool use
+        Creates an isolated worktree (via git or configured hooks) and switches the session into it
+        Entering worktree(\(worktree))
+        permission-root relocation to "\(worktree)" — a model-supplied worktree outside .claude/worktrees/
+        Do you want to proceed?
+        """)
+    #expect(found.labels == ["Yes", "No"])
+    #expect(!found.freeText)
+    #expect(key == nil)
+}
+
+@Test func aNumberedRowInTheCommandOfAPermissionPromptIsNoOption() throws {
+    let (found, _) = try #require(choice(ChoiceScreen.read(bashPermission)))
+    #expect(found.question == "Bash command\nMaak leeg bestand hello.txt aan\ntouch hello.txt\n1. dit is geen optie\nDo you want to proceed?")
+    #expect(found.labels == [
+        "Yes",
+        "Yes, and always allow access to /private/tmp/demo-garden/vegetable-beds/north-side/raised-bed-with-carrots-and-leeks-and-kale-and-beans from this project",
+        "No",
+    ])
+}
+
+@Test func onAPermissionPromptADigitPicksAndTextIsRefused() throws {
+    let screen = ChoiceScreen.read(worktreePermission)
+    let shown = try #require(choice(screen)).0.fingerprint
+    #expect(decide(shown: shown, screen: screen, .choose(1)) == .keys("2"))
+    #expect(decide(shown: shown, screen: screen, .text) == .refuse)
+    #expect(decide(screen: screen, .text) == .conflict)
+}
