@@ -61,6 +61,12 @@ private func env(_ spec: LaunchSpec) -> [String: String] {
     #expect(env(claude)["MAESTRO_EVENTS"] == "/tmp/events")
 }
 
+/// A session that goes to the background of Claude Code leaves its pane, so the agents view stays off in every pane.
+@Test func everySpecTurnsTheAgentsViewOff() {
+    #expect(env(spec(.claude))["CLAUDE_CODE_DISABLE_AGENT_VIEW"] == "1")
+    #expect(env(spec(.shell))["CLAUDE_CODE_DISABLE_AGENT_VIEW"] == "1")
+}
+
 @Test func everySpecGetsANewPaneID() {
     #expect(spec(.claude).pane != spec(.claude).pane)
 }
