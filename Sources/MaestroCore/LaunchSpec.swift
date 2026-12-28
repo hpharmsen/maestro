@@ -47,6 +47,8 @@ public struct LaunchSpec: Equatable, Sendable {
             "MAESTRO_PANE=\(pane.rawValue)",
             "MAESTRO_EVENTS=\(eventsPath)",
             "MAESTRO_SETTINGS=\(settingsPath)",
+            // An arrow left on an empty prompt would move the session to the background daemon, out of the pane.
+            "CLAUDE_CODE_DISABLE_AGENT_VIEW=1",
         ]
     }
 
