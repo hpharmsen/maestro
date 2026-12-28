@@ -64,11 +64,11 @@ private func command(for event: String) throws -> String {
 }
 
 /// Runs a hook command the way Claude Code does: through sh, with the pane environment and a JSON payload on stdin.
-private func runHook(_ event: String, pane: PaneID, events: URL, payload: String = "{}") throws {
+private func runHook(_ event: String, pane: PaneID, events: URL, payload: String = "{}", environment: [String: String] = [:]) throws {
     let process = Process(), stdin = Pipe()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
     process.arguments = ["-c", try command(for: event)]
-    process.environment = ["MAESTRO_PANE": pane.rawValue, "MAESTRO_EVENTS": events.path]
+    process.environment = ["MAESTRO_PANE": pane.rawValue, "MAESTRO_EVENTS": events.path].merging(environment) { $1 }
     process.standardInput = stdin
     try process.run()
     // A state hook never reads its payload; when it ends before the write, that must be an error here
@@ -92,6 +92,25 @@ private func runHook(_ event: String, pane: PaneID, events: URL, payload: String
     try runHook("SessionStart", pane: pane, events: log.fileURL, payload: #"{"session_id": "\#(id)", "source": "startup"}"#)
     try runHook("SessionStart", pane: pane, events: log.fileURL, payload: #"{"source":"clear","session_id":"\#(id)"}"#)
     #expect(log.readNew() == [.session(pane: pane, id: id), .session(pane: pane, id: id)])
+}
+
+/// A spare that the background daemon of Claude Code keeps ready inherits the pane, but has no job and never writes a conversation.
+@Test func sessionStartOfABackgroundSpareWritesNothing() throws {
+    let log = HookEventLog(fileURL: try makeTempDir().appendingPathComponent("events"))
+    log.reset()
+    let payload = #"{"session_id": "\#(UUID().uuidString.lowercased())", "source": "startup"}"#
+    try runHook("SessionStart", pane: PaneID(), events: log.fileURL, payload: payload,
+                environment: ["CLAUDE_CODE_SESSION_KIND": "bg", "CLAUDE_BG_BACKEND": "daemon"])
+    #expect(try Data(contentsOf: log.fileURL).isEmpty)
+}
+
+@Test func sessionStartOfABackgroundJobReportsItsConversation() throws {
+    let log = HookEventLog(fileURL: try makeTempDir().appendingPathComponent("events"))
+    log.reset()
+    let pane = PaneID(), id = UUID().uuidString.lowercased()
+    try runHook("SessionStart", pane: pane, events: log.fileURL, payload: #"{"session_id": "\#(id)", "source": "resume"}"#,
+                environment: ["CLAUDE_CODE_SESSION_KIND": "bg", "CLAUDE_JOB_DIR": "/tmp/jobs/abc"])
+    #expect(log.readNew() == [.session(pane: pane, id: id)])
 }
 
 @Test func sessionStartWithoutSessionIDWritesNothing() throws {

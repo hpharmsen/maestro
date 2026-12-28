@@ -12,8 +12,11 @@ public enum HookSettings {
     ]
 
     /// Appends '<pane-id> session <session-id>' with the 'session_id' from the payload; nothing without one.
+    /// A background process without a job is a spare that the daemon of Claude Code keeps ready after '/background':
+    /// it inherits the pane, starts after the real job and never writes a conversation, so it reports nothing.
     private static let sessionStart =
-        #"id=$(sed -n 's/.*"session_id" *: *"\([^"]*\)".*/\1/p' | head -n 1); "#
+        #"[ "$CLAUDE_CODE_SESSION_KIND" = bg ] && [ -z "$CLAUDE_JOB_DIR" ] && exit 0; "#
+        + #"id=$(sed -n 's/.*"session_id" *: *"\([^"]*\)".*/\1/p' | head -n 1); "#
         + #"[ -z "$id" ] || echo "$MAESTRO_PANE session $id" >> "$MAESTRO_EVENTS""#
 
     /// Settings JSON with one hook per event; each appends '<pane-id> <state>' to the events file.
