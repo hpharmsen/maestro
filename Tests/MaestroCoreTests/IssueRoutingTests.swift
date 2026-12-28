@@ -122,9 +122,9 @@ func issueWithoutProjectPathGivesAReason(path: String) {
 
 // MARK: - The prefill
 
-@Test func prefillIsTheCommandWithTheNumberAndANewline() {
-    #expect(issue().prefill == "/janitor 00364\n")
-    #expect(JanitorIssue.prefill(for: "00012") == "/janitor 00012\n")
+@Test func prefillIsTheCommandWithTheNumberAndASpace() {
+    #expect(issue().prefill == "/janitor 00364 ")
+    #expect(JanitorIssue.prefill(for: "00012") == "/janitor 00012 ")
 }
 
 @Test func clearPromptIsFourTimesControlU() {

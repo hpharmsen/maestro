@@ -28,11 +28,11 @@ extension Project {
 }
 
 extension JanitorIssue {
-    /// What stands in the prompt of the bottom Claude pane, not sent: the command with the number and a line feed,
-    /// which Claude Code takes as a new line in the prompt, so what HP types comes on the line below.
+    /// What stands in the prompt of the bottom Claude pane, not sent: the command with the number and a space,
+    /// so HP types the request behind it. A line feed would make Claude Code run the command at once.
     public var prefill: String { Self.prefill(for: id) }
 
-    public static func prefill(for id: String) -> String { "/janitor \(id)\n" }
+    public static func prefill(for id: String) -> String { "/janitor \(id) " }
 
     /// Empties the prompt before the command: Ctrl+U four times. One takes the text before the cursor on its
     /// line, or the line break when that line is empty, so four cover the two lines of an issue put ready earlier.
