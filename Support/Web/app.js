@@ -12,6 +12,7 @@ let timer = null;
 let generation = 0;       // an answer for an older route or ask is dropped
 let page = null;          // the skeleton of the page on screen: {key, parts, signatures}
 let pending = false;      // a button was tapped; buttons stay off until the next pane answer
+const showKeys = new Set(); // panes where HP asked for 'Scherm en toetsen' on a choice, by key
 const drafts = new Map(); // text in the input field per pane, kept across asks and 409s
 const starting = new Map(); // project id to 'Starten...' or the error of its start
 let note = '';            // one line under the input after a send that did not go through
@@ -213,7 +214,7 @@ const routes = {
     renderNotRunning(current.project);
   },
   async pane(current, fresh) {
-    const query = `project=${encodeURIComponent(current.project)}&column=${current.kind}&slot=${current.index}`;
+    const query = `project=${encodeURIComponent(current.project)}&column=${current.kind}&slot=${current.index}${showKeys.has(current.key) ? '&keys=1' : ''}`;
     const [result] = await Promise.all([api(`/api/pane?${query}`), loadHome()]);
     if (!fresh()) return;
     if (!result.ok) {
@@ -222,6 +223,8 @@ const routes = {
       return;
     }
     pending = false;
+    // The dialog is over once the server gives no keys any more.
+    if (!result.data.keys) showKeys.delete(current.key);
     renderPane(current, result.data);
   },
   async issue(current, fresh) {
@@ -317,9 +320,9 @@ function paneSkeleton(current) {
   const parts = {
     header: el('div'), tabs: el('nav', { className: 'tabs' }), body: el('div'), working: el('div'),
     choice: el('div', { className: 'choice' }), commands: el('div', { className: 'commands' }),
-    composer: el('form', { className: 'composer' }), status: el('div', { className: 'status' }),
+    keys: el('div', { className: 'keys' }), composer: el('form', { className: 'composer' }), status: el('div', { className: 'status' }),
   };
-  const dock = el('div', { className: 'dock' }, parts.choice, parts.commands, parts.composer, parts.status);
+  const dock = el('div', { className: 'dock' }, parts.choice, parts.commands, parts.keys, parts.composer, parts.status);
   page = { key: current.key, parts, signatures: {} };
   note = '';
   show(el('div', { className: 'pinned' }, parts.header, parts.tabs), parts.body, parts.working, dock);
@@ -335,14 +338,14 @@ function renderPane(current, view) {
   const claude = current.kind === 'claude';
 
   projectTop(project, current);
-  update('body', [view.ready, view.chat, view.screen, view.links], () => paneBody(claude, view, current.project));
+  update('body', [view.ready, view.keys, view.chat, view.screen, view.links], () => paneBody(claude, view, current.project));
   update('working', [claude && view.ready && tab && tab.state === 'busy'], () =>
     claude && view.ready && tab && tab.state === 'busy' ? [el('div', { className: 'working', text: 'Claude werkt...' })] : []);
-  // A dialog the phone cannot answer comes with ready false and a choice without labels: 'Beantwoord op de Mac'.
-  update('choice', [view.choice, pending], () => view.choice ? choiceButtons(view) : []);
+  update('choice', [view.choice, view.keys, pending], () => view.choice && !view.keys ? choiceButtons(view, current) : []);
+  update('keys', [view.keys, view.paneID, showKeys.has(current.key), pending], () => view.keys ? keyButtons(view, current) : []);
   update('commands', [claude && view.ready ? home.commands : [], pending], () =>
     claude && view.ready ? home.commands.flatMap(command => commandButton(current, command)) : []);
-  update('composer', [claude, view.ready, view.choice ? view.choice.freeText : null, view.paneID], () => composer(current, view, claude));
+  update('composer', [claude, view.ready, view.keys, view.choice ? view.choice.freeText : null, view.paneID], () => composer(current, view, claude));
   page.parts.status.textContent = note;
   // The view object of the last answer is what the controls send back.
   page.view = view;
@@ -393,7 +396,7 @@ function isLight(hex) {
 
 /** Chat for Claude, screen text for a shell, or why the pane takes no input yet (R145, R158). */
 function paneBody(claude, view, project) {
-  if (!view.ready && !view.choice) return [el('p', { className: 'notice', text: 'Wacht op bevestiging op de Mac' })];
+  if (view.keys) return [el('pre', { className: 'screen', text: view.screen || '' })];
   if (Array.isArray(view.chat)) {
     if (!view.chat.length) return [el('p', { className: 'notice', text: 'Nieuw gesprek' })];
     // A path the server found in Claude's messages links to the file in the tab Bestanden (KTD10).
@@ -507,17 +510,43 @@ function words(string, links) {
   });
 }
 
-/** The question with a button per option; a dialog without options is answered on the Mac. */
-function choiceButtons(view) {
+/** The question with a button per option, ticked or not for check boxes, then Volgende, then the way to the screen. */
+function choiceButtons(view, current) {
   const choice = view.choice;
   const question = choice.question ? el('div', { className: 'question', text: choice.question }) : null;
-  if (!choice.labels.length) return [question, el('p', { className: 'muted', text: 'Beantwoord op de Mac' })];
   // Where HP is in a dialog of several questions (R164).
   const step = choice.step ? el('div', { className: 'step muted', text: choice.step }) : null;
-  return [step, question, ...choice.labels.map((label, index) => el('button', {
-    type: 'button', text: `${index + 1}. ${label}`, disabled: pending,
-    onclick: () => act('/api/choose', { pane: view.pane, paneID: view.paneID, fingerprint: choice.fingerprint, index }),
-  }))];
+  const body = { pane: view.pane, paneID: view.paneID, fingerprint: choice.fingerprint };
+  const options = choice.labels.map((label, index) => {
+    const ticked = choice.checked ? choice.checked[index] : null;
+    return el('button', {
+      type: 'button', text: `${ticked === null ? '' : `${ticked ? '☑' : '☐'} `}${index + 1}. ${label}`, disabled: pending,
+      onclick: () => act('/api/choose', { ...body, index }),
+      ...(ticked === null ? {} : { role: 'checkbox', ariaChecked: String(ticked) }),
+    });
+  });
+  const next = choice.checked
+    ? el('button', { type: 'button', className: 'next', text: 'Volgende', disabled: pending, onclick: () => act('/api/choose', { ...body, next: true }) })
+    : null;
+  return [step, question, ...options, next, keysLink('Scherm en toetsen', current, true)];
+}
+
+/** A link that shows or hides the screen text with keys of this pane. */
+function keysLink(label, current, on) {
+  return el('a', { className: 'keyslink', href: '#', text: label, onclick: event => {
+    event.preventDefault();
+    if (on) showKeys.add(current.key); else showKeys.delete(current.key);
+    refresh();
+  } });
+}
+
+/** The keys of a screen the phone cannot read as an input line or a choice, and Terug when HP came here from a choice. */
+function keyButtons(view, current) {
+  const keys = [['↑', 'up'], ['↓', 'down'], ['←', 'left'], ['→', 'right'], ['Spatie', 'space'], ['Enter', 'enter'], ['Esc', 'esc'], ['Tab', 'tab'],
+    ...Array.from({ length: 9 }, (_, i) => [String(i + 1), String(i + 1)])];
+  return [...keys.map(([label, key]) => el('button', {
+    type: 'button', text: label, disabled: pending, onclick: () => act('/api/keys', { pane: view.pane, paneID: view.paneID, key }),
+  })), showKeys.has(current.key) ? keysLink('Terug', current, false) : null];
 }
 
 /** The input field: text for Claude ('Antwoord als tekst' with a choice on screen, R148), a command line for a shell. */
@@ -583,7 +612,7 @@ async function act(path, body, done = () => {}) {
     flash(result.status === 409 ? 'Veranderd op de Mac, niet verstuurd' : errorText(result));
   }
   // The buttons were turned off by hand; the next answer draws them again.
-  if (page) ['choice', 'commands', 'composer'].forEach(part => delete page.signatures[part]);
+  if (page) ['choice', 'commands', 'keys', 'composer'].forEach(part => delete page.signatures[part]);
   refresh();
 }
 

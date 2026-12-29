@@ -9,7 +9,7 @@ public enum ChoiceScreen {
         case nothing
         /// Options the phone shows as buttons; `freeTextKey` moves the selection to the free-text field, nil without one.
         case choice(PhoneChoice, freeTextKey: String?)
-        /// A dialog the phone cannot answer, such as a question with check boxes.
+        /// A dialog the phone does not read as a choice; it shows the screen text with keys.
         case answerOnMac
         case trustDialog
         /// The settings panel of `/usage`, `/status` or `/config`: its screen text, with one button that closes it.
@@ -25,6 +25,10 @@ public enum ChoiceScreen {
         case text, command, choose(Int)
         /// No text: only Enter, which sends what stands on the prompt of Claude.
         case enter
+        /// On to the next step of a question with check boxes.
+        case next
+        /// One key from the view with screen text and keys.
+        case key(PhoneKey)
 
         /// Text from the phone: empty is only Enter; a leading `/` is a slash command, but only for Claude; a shell
         /// gets it as a line.
@@ -81,6 +85,8 @@ public enum ChoiceScreen {
     ) -> Decision {
         guard paneThen == paneNow else { return .conflict }
         if kind == .shell { return action == .text ? .send : .refuse }
+        // Keys go to anything but a plain prompt with a session, where an Enter or Esc would only do harm (KTD2).
+        if case let .key(key) = action { return hasSession && screen == .nothing ? .refuse : .keys(key.bytes) }
         guard hasSession else { return .refuse }
         // Only for a plain prompt: in a dialog the Enter would pick the option that is selected.
         if action == .enter, screen != .nothing { return .refuse }
@@ -94,12 +100,16 @@ public enum ChoiceScreen {
             switch action {
             case .text: return freeTextKey.map { .freeText(key: $0) } ?? .refuse
             case .command: return .conflict
-            case .enter: return .refuse
+            case .enter, .key: return .refuse
             case let .choose(index): return choice.labels.indices.contains(index) ? .keys(keys(forOption: index)) : .refuse
+            // Tab ends a question with check boxes, also the last one (docs/architecture.md, 'Tab ends a multi-select question').
+            case .next: return choice.checked == nil ? .conflict : .keys(PhoneKey.tab.bytes)
             }
         case .nothing:
-            if case .choose = action { return .conflict }
-            return fingerprintThen == nil ? .send : .conflict
+            switch action {
+            case .choose, .next: return .conflict
+            default: return fingerprintThen == nil ? .send : .conflict
+            }
         }
     }
 
@@ -135,10 +145,15 @@ public enum ChoiceScreen {
         else { return .answerOnMac }
         let tabs = rows[header].contains("Submit") ? tabs(rows[header]) : []
         let step = tabs.firstIndex { !$0.answered }.map { "Vraag \($0 + 1) van \(tabs.count) · \(tabs[$0].header)" }
-        let (question, options) = parse(rows[(header + 1)...])
-        guard !options.contains(where: { $0.label.hasPrefix("[ ]") || $0.label.hasPrefix("[✔]") }),
-              let free = options.firstIndex(where: { $0.label.hasPrefix("Type something") }) else { return .answerOnMac }
-        return choice(question, Array(options[..<free]), free: options[free], step: step)
+        var (question, options) = parse(rows[(header + 1)...])
+        // A question with check boxes: `[ ]` or `[✔]` before each label up to `Type something`, not before `Chat about this`.
+        let ticks = options.prefix { $0.label.hasPrefix("[ ] ") || $0.label.hasPrefix("[✔] ") }.map { $0.label.hasPrefix("[✔]") }
+        for index in ticks.indices { options[index].label.removeFirst(4) }
+        guard let free = options.firstIndex(where: { $0.label.hasPrefix("Type something") }) else { return .answerOnMac }
+        guard !ticks.isEmpty else { return choice(question, Array(options[..<free]), free: options[free], step: step) }
+        // No free text and no step: the free-text field does not take a paste plus Enter, and a tick changes the tab bar.
+        guard free < ticks.count else { return .answerOnMac }
+        return choice(question, Array(options[..<free]), free: nil, checked: Array(ticks[..<free]))
     }
 
     /// The review after the last of several questions: per question the header from the tab bar and the answer,
@@ -196,12 +211,13 @@ public enum ChoiceScreen {
         return choice((asked + "\n" + question).trimmingCharacters(in: .newlines), options, free: nil)
     }
 
-    private static func choice(_ question: String, _ buttons: [Option], free: Option?, step: String? = nil) -> Reading {
+    private static func choice(_ question: String, _ buttons: [Option], free: Option?, step: String? = nil,
+                               checked: [Bool]? = nil) -> Reading {
         guard !question.isEmpty, !buttons.isEmpty, (buttons + [free].compactMap { $0 }).allSatisfy({ (1...9).contains($0.number) })
         else { return .answerOnMac }
         let labels = buttons.map(\.label)
         return .choice(PhoneChoice(question: question, labels: labels, fingerprint: fingerprint(question: question, labels: labels),
-                                   freeText: free != nil, step: step),
+                                   freeText: free != nil, step: step, checked: checked),
                        freeTextKey: free.map { String($0.number) })
     }
 

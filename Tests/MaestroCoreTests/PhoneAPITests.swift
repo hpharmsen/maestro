@@ -116,6 +116,45 @@ private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, inde
         == ["question", "labels", "fingerprint", "freeText", "step"])
 }
 
+@Test func aChoiceSendsItsTicksOnlyWhenItHasBoxes() throws {
+    let json = { (choice: PhoneChoice) in try JSONSerialization.jsonObject(with: JSONEncoder().encode(choice)) as? [String: Any] }
+    #expect(try json(PhoneChoice(question: "Wat?", labels: ["A"], fingerprint: "abc"))?["checked"] == nil)
+    let boxes = PhoneChoice(question: "Wat?", labels: ["A", "B"], fingerprint: "abc", freeText: false, checked: [true, false])
+    #expect(try json(boxes)?["checked"] as? [Bool] == [true, false])
+    #expect(try roundTrip(boxes) == boxes)
+}
+
+/// The JSON body the phone sends: the pane and its id, plus `fields`.
+private func body(_ fields: [String: Any]) throws -> Data {
+    let pane = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ref))
+    return try JSONSerialization.data(withJSONObject: fields.merging(["pane": pane, "paneID": "pane-1"]) { new, _ in new })
+}
+
+@Test func aChooseRequestWithoutNextIsNoNextAndNextNeedsNoIndex() throws {
+    let plain = try JSONDecoder().decode(PhoneChooseRequest.self, from: body(["fingerprint": "abc", "index": 2]))
+    #expect(plain.index == 2)
+    #expect(!plain.next)
+    let next = try JSONDecoder().decode(PhoneChooseRequest.self, from: body(["fingerprint": "abc", "next": true]))
+    #expect(next.next)
+    #expect(next.index == 0)
+}
+
+@Test func aKeysRequestDecodesAKnownKeyOnly() throws {
+    let down = try JSONDecoder().decode(PhoneKeysRequest.self, from: body(["key": "down"]))
+    #expect(down == PhoneKeysRequest(pane: ref, paneID: PaneID("pane-1"), key: .down))
+    #expect(try JSONDecoder().decode(PhoneKeysRequest.self, from: body(["key": "3"])).key == PhoneKey(rawValue: "3"))
+    #expect(throws: DecodingError.self) { try JSONDecoder().decode(PhoneKeysRequest.self, from: body(["key": "ctrl-c"])) }
+    #expect(throws: DecodingError.self) { try JSONDecoder().decode(PhoneKeysRequest.self, from: body(["key": ""])) }
+}
+
+@Test func aPaneViewSendsKeysOnlyWhenSet() throws {
+    let json = { (view: PhonePaneView) in try JSONSerialization.jsonObject(with: JSONEncoder().encode(view)) as? [String: Any] }
+    var view = PhonePaneView(pane: ref, paneID: PaneID(), ready: false, screen: "x")
+    #expect(try json(view)?["keys"] == nil)
+    view.keys = true
+    #expect(try json(view)?["keys"] as? Bool == true)
+}
+
 @Test func chatMessageJsonHasTheSenderAndTheTimeAsInTheConversationFile() throws {
     let message = ChatMessage(sender: .user, text: "Hallo", time: "2026-12-08T09:15:00.000Z")
     let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(message)) as? [String: String]

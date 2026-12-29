@@ -132,8 +132,9 @@ private let multiQuestion = rows("""
     Enter to select · Tab/Arrow keys to navigate · Esc to cancel
     """)
 
+/// A single multi-select question as Claude Code 2.1.319 shows it: a tab bar and a `Submit` row.
 private let singleMultiSelect = rows("""
-     ☐ Groenten
+    ←  ☒ Groenten  ✔ Submit  →
 
     Welke groenten moeten er gezaaid worden?
 
@@ -142,7 +143,7 @@ private let singleMultiSelect = rows("""
       2. [ ] Leek
              Prei zaaien.
       3. [ ] Type something
-         Next
+         Submit
     \(rule(122))
       4. Chat about this
 
@@ -322,9 +323,37 @@ func aNarrowerPaneGivesTheSameLabelsAndFingerprint(wide: [String], narrow: [Stri
     #expect(decide(shown: tab.fingerprint, screen: screen, .text) == .freeText(key: "4"))
 }
 
-@Test(arguments: [multiQuestion, singleMultiSelect])
-func checkBoxesGoToTheMac(screen: [String]) {
-    #expect(ChoiceScreen.read(screen) == .answerOnMac)
+@Test(arguments: [(multiQuestion, ["Carrot", "Leek", "Kale"], [false, false, false]), (singleMultiSelect, ["Carrot", "Leek"], [true, false])])
+func checkBoxesAreAChoiceWithTheirTicks(screen: [String], labels: [String], checked: [Bool]) throws {
+    let (found, key) = try #require(choice(ChoiceScreen.read(screen)))
+    #expect(found.question == "Welke groenten moeten er gezaaid worden?")
+    #expect(found.labels == labels)
+    #expect(found.checked == checked)
+    #expect(found.step == nil)
+    #expect(!found.freeText)
+    #expect(key == nil)
+}
+
+@Test func anotherTickKeepsTheFingerprint() throws {
+    let (before, _) = try #require(choice(ChoiceScreen.read(multiQuestion)))
+    let ticked = multiQuestion.map { $0.replacingOccurrences(of: "[ ] Leek", with: "[✔] Leek") }
+    let (after, _) = try #require(choice(ChoiceScreen.read(ticked)))
+    #expect(after.checked == [false, true, false])
+    #expect(after.fingerprint == before.fingerprint)
+}
+
+@Test func aPlainChoiceHasNoTicks() throws {
+    #expect(try #require(choice(ChoiceScreen.read(askColor()))).0.checked == nil)
+}
+
+@Test func aDigitTicksABoxAndNextIsTab() throws {
+    let screen = ChoiceScreen.read(multiQuestion)
+    let (boxes, _) = try #require(choice(screen))
+    #expect(decide(shown: boxes.fingerprint, screen: screen, .choose(1)) == .keys("2"))
+    #expect(decide(shown: boxes.fingerprint, screen: screen, .next) == .keys("\t"))
+    #expect(decide(shown: shown.fingerprint, screen: screen, .next) == .conflict)
+    #expect(decide(shown: shown.fingerprint, screen: ChoiceScreen.read(askColor()), .next) == .conflict)
+    #expect(decide(.next) == .conflict)
 }
 
 @Test func aScrolledBackPaneShowsNoChoice() {
@@ -407,6 +436,33 @@ func aShellTakesTextWhateverTheScreen(screen: ChoiceScreen.Reading) {
     #expect(decide(screen: screen, session: false, kind: .shell, .text) == .send)
     #expect(decide(screen: screen, kind: .shell, .command) == .refuse)
     #expect(decide(screen: screen, kind: .shell, .choose(0)) == .refuse)
+}
+
+// MARK: - Keys
+
+@Test(arguments: [ChoiceScreen.Reading.trustDialog, .answerOnMac, .panel("Usage"), .nothing, ChoiceScreen.read(askColor())])
+func aKeyGoesToAnythingButAPlainPrompt(screen: ChoiceScreen.Reading) {
+    #expect(decide(screen: screen, session: false, .key(.down)) == .keys("\u{1b}[B"))
+    if screen != .nothing { #expect(decide(screen: screen, .key(.enter)) == .keys("\r")) }
+}
+
+@Test func aKeyOnAPlainPromptWithSessionIsRefused() {
+    #expect(decide(.key(.esc)) == .refuse)
+}
+
+@Test func aKeyOnAnotherPaneConflictsAndOnAShellIsRefused() {
+    #expect(decide(now: PaneID("pane-2"), screen: .trustDialog, session: false, .key(.down)) == .conflict)
+    #expect(decide(screen: .trustDialog, kind: .shell, .key(.down)) == .refuse)
+}
+
+@Test func eachKeyHasItsBytes() {
+    let bytes: [PhoneKey: String] = [
+        .up: "\u{1b}[A", .down: "\u{1b}[B", .right: "\u{1b}[C", .left: "\u{1b}[D",
+        .space: " ", .enter: "\r", .esc: "\u{1b}", .tab: "\t",
+    ]
+    for (key, sent) in bytes { #expect(key.bytes == sent) }
+    for digit in 1...9 { #expect(PhoneKey(rawValue: String(digit))?.bytes == String(digit)) }
+    #expect(PhoneKey.allCases.count == 17)
 }
 
 @Test func anEmptyTextIsOnlyEnter() {
