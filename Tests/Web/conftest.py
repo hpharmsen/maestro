@@ -20,6 +20,14 @@ PROJECT = {
 HOME = {'running': [PROJECT], 'active': [], 'inactive': [], 'waiting': [], 'issues': [], 'commands': []}
 PANE = {'ready': True, 'screen': '$ ls\nREADME.md\n$ ', 'pane': {'project': 'p1', 'pane': REF}, 'paneID': 'id1'}
 CLAUDE_PANE = {'ready': True, 'chat': [], 'pane': {'project': 'p1', 'pane': CLAUDE_REF}, 'paneID': 'id2'}
+# The answer of /api/pane?keys=1 for a Claude pane: the screen text and the keys; tests monkeypatch it.
+CLAUDE_KEYS_PANE = {
+    'keys': True,
+    'ready': False,
+    'screen': 'Do you trust this folder?\n> 1. Yes, I trust this folder\n  2. No, exit',
+    'pane': {'project': 'p1', 'pane': CLAUDE_REF},
+    'paneID': 'id2',
+}
 ISSUE_HTML = '<!doctype html><html><head><base target="_blank"></head><body><h1>Issue 12</h1></body></html>'
 REPLIES: dict[str, dict] = {}  # a POST path to its fulfill arguments; tests monkeypatch it, default is 200 {'ok': True}
 
@@ -129,7 +137,8 @@ def page(posts: list[tuple[str, dict | bytes]], gets: list[str]):
         elif path == '/api/janitor/issue':
             route.fulfill(body=ISSUE_HTML, content_type='text/html')
         elif path.startswith('/api/'):
-            route.fulfill(json=CLAUDE_PANE if 'column=claude' in url else PANE)
+            claude = CLAUDE_KEYS_PANE if 'keys=1' in url else CLAUDE_PANE
+            route.fulfill(json=claude if 'column=claude' in url else PANE)
         elif (file := WEB / (path.lstrip('/') or 'index.html')).is_file():
             route.fulfill(path=file)
         else:
