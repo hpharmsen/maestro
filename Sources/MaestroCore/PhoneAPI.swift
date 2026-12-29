@@ -143,13 +143,17 @@ public struct PhoneChoice: Codable, Hashable, Sendable {
     public var freeText: Bool
     /// Where a dialog of several questions is, such as "Vraag 1 van 2 · Pad"; nil for a single question.
     public var step: String?
+    /// Per label whether its box is ticked; nil for a choice without check boxes.
+    public var checked: [Bool]?
 
-    public init(question: String, labels: [String], fingerprint: String, freeText: Bool = true, step: String? = nil) {
+    public init(question: String, labels: [String], fingerprint: String, freeText: Bool = true, step: String? = nil,
+                checked: [Bool]? = nil) {
         self.question = question
         self.labels = labels
         self.fingerprint = fingerprint
         self.freeText = freeText
         self.step = step
+        self.checked = checked
     }
 }
 
@@ -163,6 +167,8 @@ public struct PhonePaneView: Codable, Hashable, Sendable {
     public var choice: PhoneChoice?
     /// The paths in Claude's messages that open a file (KTD10).
     public var links: [ChatLink]?
+    /// True when the phone shows `screen` with keys below it instead of the chat; left out otherwise.
+    public var keys: Bool?
 
     public init(pane: PhonePaneRef, paneID: PaneID, ready: Bool, chat: [ChatMessage]? = nil,
                 screen: String? = nil, choice: PhoneChoice? = nil) {
@@ -192,18 +198,64 @@ public struct PhoneSendRequest: Codable, Hashable, Sendable {
     }
 }
 
-/// Body of 'POST /api/choose': an option of the choice on screen.
+/// Body of 'POST /api/choose': an option of the choice on screen, or with `next` the step after a question with
+/// check boxes (then `index` is ignored and may be left out).
 public struct PhoneChooseRequest: Codable, Hashable, Sendable {
     public var pane: PhonePaneRef
     public var paneID: PaneID
     public var fingerprint: String
     public var index: Int
+    public var next: Bool
 
-    public init(pane: PhonePaneRef, paneID: PaneID, fingerprint: String, index: Int) {
+    public init(pane: PhonePaneRef, paneID: PaneID, fingerprint: String, index: Int, next: Bool = false) {
         self.pane = pane
         self.paneID = paneID
         self.fingerprint = fingerprint
         self.index = index
+        self.next = next
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        pane = try values.decode(PhonePaneRef.self, forKey: .pane)
+        paneID = try values.decode(PaneID.self, forKey: .paneID)
+        fingerprint = try values.decode(String.self, forKey: .fingerprint)
+        index = try values.decodeIfPresent(Int.self, forKey: .index) ?? 0
+        next = try values.decodeIfPresent(Bool.self, forKey: .next) ?? false
+    }
+}
+
+/// A key the phone may send to a pane that shows its screen text (KTD1): a fixed name, never free bytes.
+public enum PhoneKey: String, Codable, CaseIterable, Hashable, Sendable {
+    case up, down, left, right, space, enter, esc, tab
+    case one = "1", two = "2", three = "3", four = "4", five = "5", six = "6", seven = "7", eight = "8", nine = "9"
+
+    /// The bytes for the terminal; Claude Code keeps application cursor mode off, so arrows are `ESC [ A` and so on.
+    public var bytes: String {
+        switch self {
+        case .up: "\u{1b}[A"
+        case .down: "\u{1b}[B"
+        case .right: "\u{1b}[C"
+        case .left: "\u{1b}[D"
+        case .space: " "
+        case .enter: "\r"
+        case .esc: "\u{1b}"
+        case .tab: "\t"
+        default: rawValue
+        }
+    }
+}
+
+/// Body of 'POST /api/keys': one key to a pane.
+public struct PhoneKeysRequest: Codable, Hashable, Sendable {
+    public var pane: PhonePaneRef
+    public var paneID: PaneID
+    public var key: PhoneKey
+
+    public init(pane: PhonePaneRef, paneID: PaneID, key: PhoneKey) {
+        self.pane = pane
+        self.paneID = paneID
+        self.key = key
     }
 }
 
