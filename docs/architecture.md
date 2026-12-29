@@ -251,6 +251,27 @@ Ready to submit your answers?
 
 - `1` there submitted both answers in one go: one `busy` line.
 
+**Tab ends a multi-select question.** Recorded in tmux at 122 by 42. A single multi-select question also has a tab bar, `←  ☐ Groenten  ✔ Submit  →`, and the row below `Type something` reads `Submit` instead of `Next`; so does the row of a multi-select question that is the last of several:
+
+```
+←  ☒ Pad  ☐ Bijsturen  ✔ Submit  →
+
+Wat moet er nog bij?
+
+❯ 1. [ ] Bench
+         Bankje
+  2. [ ] Pond
+         Vijver
+  3. [ ] Lamp
+         Tuinlamp
+  4. [ ] Type something
+     Submit
+```
+
+- Tab with `❯` on an option went to the review, both for the single question and for the last of two. With `❯` on the `Submit` row, Enter did the same. Tab on an earlier question went to the next one (above).
+- After Tab without any box ticked, the review showed `⚠ You have not answered all questions` and no `●` row for that question, so it has fewer answers than tabs.
+- The free-text field works differently: its digit only ticks its box and leaves `❯` where it is. A paste then moves `❯` there and replaces the label (`❯ 4. [✔] Spinach`), and Enter toggles that box instead of answering. With `❯` on that field Tab moved `❯` to the `Submit` row, and Enter there gave the review with `→ Carrot, Spinach`.
+
 **Three single-select questions.** Recorded in a tmux pane of the same 122 by 42, with `capture-pane -e` for the colours, and with the `.jsonl` as proof of the answer. The dialog opens on the first tab, below the prompt that asked for it:
 
 ```
@@ -357,7 +378,7 @@ Ready to submit your answers?
 
 So a choice read from the screen can be missing, or have no footer, while HP has scrolled Claude on the Mac; the reader sees no choice then, and a key sent then does not pick.
 
-Not observed: paste plus Enter in a multi-select question, `Tab to amend` in a permission prompt, a permission prompt whose content is longer than the screen, and a pane small enough that the approval question leaves the screen.
+Not observed: `Tab to amend` in a permission prompt, a permission prompt whose content is longer than the screen, and a pane small enough that the approval question leaves the screen.
 
 ### Phone access, as observed with Tailscale 1.106.3
 
