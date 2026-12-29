@@ -183,6 +183,12 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
   display: block; width: 100%; text-align: left; margin: 6px 0; padding: 10px 12px;
   border: 1px solid var(--accent); border-radius: 10px; background: none; color: var(--accent);
 }
+.choice .next { background: var(--accent); color: #fff; text-align: center; font-weight: 600; }
+.keyslink { display: block; margin: 8px 0 0; font-size: 14px; color: var(--accent); }
+.keys { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.keys button { min-width: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+.keys button:disabled { opacity: .5; }
+.keys .keyslink { flex-basis: 100%; }
 .commands { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
 .commands button { padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); font-size: 14px; }
 .commands .sep { width: 1px; height: 16px; background: var(--line); margin: 0 2px; }
