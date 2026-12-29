@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds build/Maestro.app from the Swift package and signs it ad hoc.
+# Builds build/Maestro.app from the Swift package and signs it with the identity HP, or ad hoc without it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,5 +14,9 @@ rsync -a Support/Info.plist "$APP/Contents/Info.plist"
 rsync -a Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 rsync -a --delete Support/Fonts/ "$APP/Contents/Resources/Fonts/"
 rsync -a --delete Support/Web/ "$APP/Contents/Resources/Web/"
-codesign --force --sign - "$APP"
+# With the self-signed identity HP the signature stays the same across builds, so macOS keeps the folder permissions;
+# without it (another Mac) ad hoc, which macOS sees as a new app at every build.
+identity=-
+security find-identity -p codesigning | grep -q '"HP"' && identity=HP
+codesign --force --sign "$identity" "$APP"
 echo "Built $APP"

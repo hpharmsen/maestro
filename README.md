@@ -21,7 +21,7 @@ It was built to replace a WezTerm setup with one workspace per project, where a 
 - The status comes from Claude Code hooks, passed with `--settings`. Your own `~/.claude/settings.json` is not touched.
 - On the first start the app imports the project list from `~/.wezterm.lua`, if that file has `projects` and `simple_projects` tables in the shape the author uses. Without it you start with an empty bar and add folders with the + button.
 - Set Claude Code to a light theme with `/theme`, because the Claude pane has a white background.
-- This is a personal tool: it is not notarised and is signed ad hoc, so macOS asks again for folder permissions after every rebuild.
+- This is a personal tool: it is not notarised. `scripts/build-app.sh` signs it with a self-signed code signing identity named `HP` when the login keychain has one, so macOS keeps folder permissions across rebuilds; without it the app is signed ad hoc and macOS asks again after every rebuild.
 
 ## Requirements
 
