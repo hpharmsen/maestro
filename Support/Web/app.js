@@ -341,7 +341,7 @@ function renderPane(current, view) {
   // A dialog the phone cannot answer comes with ready false and a choice without labels: 'Beantwoord op de Mac'.
   update('choice', [view.choice, pending], () => view.choice ? choiceButtons(view) : []);
   update('commands', [claude && view.ready ? home.commands : [], pending], () =>
-    claude && view.ready ? home.commands.flatMap(command => commandButton(current, view, command)) : []);
+    claude && view.ready ? home.commands.flatMap(command => commandButton(current, command)) : []);
   update('composer', [claude, view.ready, view.choice ? view.choice.freeText : null, view.paneID], () => composer(current, view, claude));
   page.parts.status.textContent = note;
   // The view object of the last answer is what the controls send back.
@@ -369,10 +369,15 @@ function projectTop(project, current) {
 }
 
 /** A button of the command bar in its colour from commands.txt, with a separator before it when the bar has one.
-    A tap puts the command and a space on the prompt of Claude, without Enter. */
-function commandButton(current, view, command) {
-  const button = el('button', { type: 'button', text: command.title, disabled: pending,
-    onclick: () => send(current, view, `${command.command} `, false) });
+    A tap puts the command and a space before the text in the field; only Stuur sends it, so HP sees what goes. */
+function commandButton(current, command) {
+  const button = el('button', { type: 'button', text: command.title, disabled: pending, onclick: () => {
+    const field = page.parts.composer.querySelector('textarea');
+    if (!field) return;
+    field.value = `${command.command} ${field.value}`;
+    drafts.set(current.key, field.value);
+    field.focus();
+  } });
   if (/^#[0-9a-f]{6}$/i.test(command.color || '')) {
     button.style.background = command.color;
     button.style.color = isLight(command.color) ? '#000' : '#fff';
