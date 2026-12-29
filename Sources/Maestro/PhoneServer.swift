@@ -76,6 +76,7 @@ final class PhoneServer: HTTPHandler, Sendable {
             return await pane(request)
         case ("POST", "/api/send"): return await act(body) { (bridge, request: PhoneSendRequest) in bridge.send(request) }
         case ("POST", "/api/choose"): return await act(body) { (bridge, request: PhoneChooseRequest) in bridge.choose(request) }
+        case ("POST", "/api/keys"): return await act(body) { (bridge, request: PhoneKeysRequest) in bridge.keys(request) }
         case ("POST", "/api/start"): return await act(body) { (bridge, request: PhoneProjectRequest) in bridge.start(request) }
         case ("POST", "/api/stop"): return await act(body) { (bridge, request: PhoneProjectRequest) in bridge.stop(request) }
         case ("POST", "/api/close"): return await act(body) { (bridge, request: PhoneProjectRequest) in bridge.close(request) }
@@ -131,8 +132,8 @@ final class PhoneServer: HTTPHandler, Sendable {
         guard let project = query["project"].flatMap(UUID.init(uuidString:)),
               let kind = query["column"].flatMap(PaneKind.init(rawValue:)),
               let index = query["slot"].flatMap(Int.init) else { return error(400, "Onvolledige vraag") }
-        let ref = PhonePaneRef(project: project, pane: PaneRef(kind: kind, index: index))
-        let (snapshot, projects) = await MainActor.run { [bridge] in (bridge.pane(ref), bridge.projectIDs) }
+        let ref = PhonePaneRef(project: project, pane: PaneRef(kind: kind, index: index)), keys = query["keys"] == "1"
+        let (snapshot, projects) = await MainActor.run { [bridge] in (bridge.pane(ref, keys: keys), bridge.projectIDs) }
         remember(projects)
         switch snapshot {
         case .failure(let failure): return reply(failure.reply)

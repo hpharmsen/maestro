@@ -95,8 +95,9 @@ struct PhonePaneSnapshot: Sendable {
         return await janitor.html(issue) ?? PhoneIssuePage.unreadable
     }
 
-    /// A pane at its place; 404 when the project does not run or the slot is empty.
-    func pane(_ ref: PhonePaneRef) -> Result<PhonePaneSnapshot, PhoneReplyError> {
+    /// A pane at its place; 404 when the project does not run or the slot is empty. `keys` asks for the screen text
+    /// with keys also at a choice or the settings panel; a plain prompt with a session never gets it.
+    func pane(_ ref: PhonePaneRef, keys: Bool = false) -> Result<PhonePaneSnapshot, PhoneReplyError> {
         // The open pane page asks this every 2 seconds, so this pane gets no notification while HP looks at it (KTD11).
         throttle.phoneViews(ref)
         guard let project = store.project(ref.project), let id = sessions.pane(at: ref.pane, in: ref.project) else {
@@ -104,25 +105,36 @@ struct PhonePaneSnapshot: Sendable {
         }
         let lines = sessions.screen(of: id)?.lines ?? []
         guard ref.pane.kind == .claude else {
-            let screen = lines.map { String($0.reversed().drop(while: \.isWhitespace).reversed()) }
-                .reversed().drop(while: \.isEmpty).reversed().joined(separator: "\n")
-            return .success(PhonePaneSnapshot(view: PhonePaneView(pane: ref, paneID: id, ready: true, screen: screen)))
+            return .success(PhonePaneSnapshot(view: PhonePaneView(pane: ref, paneID: id, ready: true, screen: Self.screenText(lines))))
         }
         let session = sessions.conversation(of: id)
         var view = PhonePaneView(pane: ref, paneID: id, ready: false)
-        switch ChoiceScreen.read(lines) {
-        case .nothing: view.ready = session != nil
-        case .choice(let choice, _): (view.ready, view.choice) = (session != nil, choice)
-        // A choice without labels: the phone shows 'Beantwoord op de Mac' and takes no input.
-        case .answerOnMac: view.choice = PhoneChoice(question: "", labels: [], fingerprint: "")
-        // The phone takes no input there (R145).
-        case .trustDialog: break
+        let reading = ChoiceScreen.read(lines)
+        // The screen text with keys, so HP can always go on from the phone (KTD4, KTD5).
+        let withKeys = switch reading {
+        case .answerOnMac, .trustDialog: true
+        case .nothing: session == nil
+        case .choice, .panel: session == nil || keys
+        }
+        if withKeys {
+            (view.screen, view.keys) = (Self.screenText(lines), true)
+            return .success(PhonePaneSnapshot(view: view))
+        }
+        switch reading {
+        case .choice(let choice, _): (view.ready, view.choice) = (true, choice)
         // The screen text instead of the chat, which never holds the panel, and 'Sluiten' (Esc).
         case .panel(let text):
             (view.screen, view.choice) = (text, ChoiceScreen.panelChoice)
             return .success(PhonePaneSnapshot(view: view))
+        default: view.ready = true
         }
         return .success(PhonePaneSnapshot(view: view, conversation: session.map { (project.path, $0) }))
+    }
+
+    /// The rows of the live screen without trailing spaces and without blank rows at the end.
+    private static func screenText(_ lines: [String]) -> String {
+        lines.map { String($0.reversed().drop(while: \.isWhitespace).reversed()) }
+            .reversed().drop(while: \.isEmpty).reversed().joined(separator: "\n")
     }
 
     // MARK: Actions
@@ -172,17 +184,29 @@ struct PhonePaneSnapshot: Sendable {
         }
     }
 
-    /// Picks an option of the choice on screen with its digit.
+    /// Picks an option of the choice on screen with its digit, or with `next` goes on after a question with check boxes.
     func choose(_ request: PhoneChooseRequest) -> PhoneReply {
-        if window.closing.contains(request.pane.project) { return .closing }
-        let (now, _, decision) = decide(request.pane, paneID: request.paneID, fingerprint: request.fingerprint,
-                                        action: .choose(request.index))
+        sendKeys(request.pane, paneID: request.paneID, fingerprint: request.fingerprint,
+                 action: request.next ? .next : .choose(request.index), refused: "Deze keuze kan niet vanaf de telefoon")
+    }
+
+    /// One key from the view with screen text and keys (KTD1, KTD2).
+    func keys(_ request: PhoneKeysRequest) -> PhoneReply {
+        sendKeys(request.pane, paneID: request.paneID, fingerprint: nil, action: .key(request.key),
+                 refused: "Deze pane neemt nu geen toetsen")
+    }
+
+    /// Sends the keys the decision gives; 409 when the pane or the choice changed, 422 with `refused` otherwise.
+    private func sendKeys(_ ref: PhonePaneRef, paneID: PaneID, fingerprint: String?, action: ChoiceScreen.Action,
+                          refused: String) -> PhoneReply {
+        if window.closing.contains(ref.project) { return .closing }
+        let (now, _, decision) = decide(ref, paneID: paneID, fingerprint: fingerprint, action: action)
         switch decision {
         case .keys(let keys):
-            guard let now, let view = view(of: now, in: request.pane.project) else { return .changed }
+            guard let now, let view = view(of: now, in: ref.project) else { return .changed }
             view.send(txt: keys)
             return .ok()
-        case .refuse: return .error(422, "Deze keuze kan niet vanaf de telefoon")
+        case .refuse: return .error(422, refused)
         default: return .changed
         }
     }
