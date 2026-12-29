@@ -1,4 +1,4 @@
-"""The command buttons under a Claude pane carry the colours and separators of the bar on the Mac and put their command ready without Enter."""
+"""The command buttons under a Claude pane carry the colours and separators of the bar on the Mac and put their command in the text field."""
 
 import pytest
 from conftest import BASE, CLAUDE_PANE, CLAUDE_REF, HOME, until
@@ -60,9 +60,26 @@ def stuur(page: Page, pane: str, placeholder: str, text: str = '') -> None:
     page.get_by_role('button', name='Stuur').click()
 
 
-def test_a_tap_on_a_button_puts_the_command_ready_without_enter(buttons: Locator, page: Page, posts: list) -> None:
+def test_a_tap_on_a_button_puts_the_command_in_the_field_and_sends_nothing(
+    buttons: Locator, page: Page, posts: list
+) -> None:
     buttons.nth(1).click()
-    assert sent(page, posts) == ('/hp:build ', False)
+    expect(page.get_by_placeholder('Bericht aan Claude')).to_have_value('/hp:build ')
+    page.wait_for_timeout(300)
+    assert sends(posts) == []
+
+
+def test_a_tap_puts_the_command_before_the_text_already_in_the_field(buttons: Locator, page: Page) -> None:
+    field = page.get_by_placeholder('Bericht aan Claude')
+    field.fill('fix de knoppen')
+    buttons.nth(1).click()
+    expect(field).to_have_value('/hp:build fix de knoppen')
+
+
+def test_stuur_after_a_tap_sends_the_command_with_enter(buttons: Locator, page: Page, posts: list) -> None:
+    buttons.nth(1).click()
+    page.get_by_role('button', name='Stuur').click()
+    assert sent(page, posts) == ('/hp:build ', True)
     assert sends(posts)[0]['pane'] == {'project': 'p1', 'pane': CLAUDE_REF}
 
 
