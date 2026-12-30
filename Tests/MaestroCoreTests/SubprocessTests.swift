@@ -36,6 +36,39 @@ private func waitUntil(_ seconds: TimeInterval = 3, _ condition: () -> Bool) asy
 /// Whether a process with this id still exists.
 private func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
 
+/// How long after its creation the process whose id lands in `pidFile` ended. A thread of its own watches, because
+/// a full test run keeps the cooperative pool busy for seconds, so a time measured around an `await` is not the
+/// time of the process.
+private final class EndWatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ended: TimeInterval?
+
+    init(pidFile: URL) {
+        let start = Date()
+        Thread.detachNewThread { [self] in
+            let deadline = start.addingTimeInterval(10)
+            var pid: Int32?
+            while Date() < deadline {
+                // The shell writes its id with a newline; a file without one is still being written.
+                if pid == nil, let text = try? String(contentsOf: pidFile, encoding: .utf8), text.hasSuffix("\n") {
+                    pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+                if let pid, !isAlive(pid) { return lock.withLock { ended = Date().timeIntervalSince(start) } }
+                usleep(5_000)
+            }
+        }
+    }
+
+    /// The seconds until the process ended; nil when it did not end within 10 seconds.
+    func seconds() async -> TimeInterval? {
+        for _ in 0..<1000 {
+            if let ended = lock.withLock({ ended }) { return ended }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return nil
+    }
+}
+
 // MARK: - Output
 
 @Test func runReturnsStandardOutput() async throws {
@@ -131,11 +164,28 @@ private func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
 @Test func aTimeoutThrowsWithinASecondAndEndsTheProcess() async throws {
     let dir = try makeTempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
+    let watch = EndWatch(pidFile: dir.appendingPathComponent("pid"))
     let outcome = await timed { try await Subprocess.run("/bin/sh", ["-c", "echo $$ > pid; exec /bin/sleep 5"], dir, nil, 0.5) }
     #expect(failure(outcome.result) as? SubprocessError == .timedOut)
-    #expect(outcome.seconds >= 0.4 && outcome.seconds < 1)
-    let pid = try #require(Int32(try String(contentsOf: dir.appendingPathComponent("pid"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
-    #expect(try await waitUntil { !isAlive(pid) })
+    #expect(outcome.seconds >= 0.4)
+    let seconds = try #require(await watch.seconds())
+    #expect(seconds >= 0.4 && seconds < 1)
+}
+
+@Test func aTimeoutFiresOnTimeWhileManyOtherCallsWaitOnTheirPipes() async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    // 50 calls block 100 reads on their pipes, more than the threads GCD gives a queue.
+    try await withThrowingTaskGroup(of: Void.self) { group in
+        for _ in 0..<50 { group.addTask { _ = try await Subprocess.run("/bin/sleep", ["2"], tmp, nil, 10) } }
+        try await Task.sleep(for: .milliseconds(300))
+        let watch = EndWatch(pidFile: dir.appendingPathComponent("pid"))
+        let outcome = await timed { try await Subprocess.run("/bin/sh", ["-c", "echo $$ > pid; exec /bin/sleep 5"], dir, nil, 0.5) }
+        #expect(failure(outcome.result) as? SubprocessError == .timedOut)
+        let seconds = try #require(await watch.seconds())
+        #expect(seconds < 1)
+        try await group.waitForAll()
+    }
 }
 
 @Test func cancellingTheTaskEndsTheCallAndTheProcess() async throws {
