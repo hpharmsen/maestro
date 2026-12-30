@@ -18,6 +18,9 @@ public enum SubprocessError: Error, Equatable, Sendable {
 public enum Subprocess {
     /// Blocking reads and writes on the pipes happen here, never on the cooperative pool.
     private static let pipes = DispatchQueue(label: "Maestro.Subprocess", attributes: .concurrent)
+    /// The timeouts fire here: GCD gives `pipes` a limited number of threads, and with many calls those all block
+    /// on a read, so a timer there fired seconds late. A serial queue gets its own thread.
+    private static let timers = DispatchQueue(label: "Maestro.Subprocess.timers")
 
     /// Runs a program with the environment of the app; this is the real `ProcessRunner`.
     public static func run(_ program: String, _ arguments: [String], _ directory: URL,
@@ -87,7 +90,7 @@ public enum Subprocess {
                 self.continuation = continuation
                 let timer = DispatchWorkItem { self.stop(SubprocessError.timedOut) }
                 self.timer = timer
-                Subprocess.pipes.asyncAfter(deadline: .now() + timeout, execute: timer)
+                Subprocess.timers.asyncAfter(deadline: .now() + timeout, execute: timer)
                 return nil
             }
             if let failure { return continuation.resume(throwing: failure) }
