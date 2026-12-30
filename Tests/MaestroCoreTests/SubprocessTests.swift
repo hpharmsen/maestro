@@ -138,6 +138,18 @@ private func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
     #expect(try await waitUntil { !isAlive(pid) })
 }
 
+@Test func aTimeoutFiresOnTimeWhileManyOtherCallsWaitOnTheirPipes() async throws {
+    // 50 calls block 100 reads on their pipes, more than the threads GCD gives a queue.
+    try await withThrowingTaskGroup(of: Void.self) { group in
+        for _ in 0..<50 { group.addTask { _ = try await Subprocess.run("/bin/sleep", ["2"], tmp, nil, 10) } }
+        try await Task.sleep(for: .milliseconds(300))
+        let outcome = await timed { try await Subprocess.run("/bin/sleep", ["5"], tmp, nil, 0.5) }
+        #expect(failure(outcome.result) as? SubprocessError == .timedOut)
+        #expect(outcome.seconds < 1)
+        try await group.waitForAll()
+    }
+}
+
 @Test func cancellingTheTaskEndsTheCallAndTheProcess() async throws {
     let dir = try makeTempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
