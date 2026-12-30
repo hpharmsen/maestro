@@ -22,7 +22,7 @@ struct TilesBarView: View {
     var body: some View {
         HStack(spacing: 2) {
             // Always there and never part of the project tiles: no shortcut, no context menu (R82).
-            JanitorTile(isSelected: janitor.isShown, hasIssues: janitor.issues?.isEmpty == false)
+            JanitorTile(isSelected: janitor.isShown, hasIssues: JanitorIssue.needsAttention(janitor.issues))
                 .onTapGesture { actions.showJanitor() }
             Rectangle().fill(Color(hex: "#D0D7DE")).frame(width: 1).padding(.vertical, 8).padding(.horizontal, 3)
             ForEach(Array(store.barProjects.enumerated()), id: \.element.id) { index, project in

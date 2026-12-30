@@ -51,6 +51,33 @@ def test_the_janitor_row_has_a_coloured_icon_with_an_issue(page: Page, monkeypat
     expect(page.locator('.row.janitor .name')).not_to_have_class(MUTED)
 
 
+WAITING = {**ISSUE, 'id': '13', 'status': 'waiting-external', 'waiting': True}
+
+
+def test_only_waiting_issues_leave_the_icon_grey_and_the_count_zero(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(HOME, 'issues', [WAITING])
+    page.goto(BASE)
+    expect(page.locator('.row.janitor img.icon')).to_have_class(IDLE)
+    expect(page.locator('.row.janitor .name')).to_have_class(MUTED)
+    expect(page.locator('.row.janitor .count')).to_have_text('0')
+
+
+def test_a_waiting_issue_stands_in_its_own_group_at_the_bottom(page: Page, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(HOME, 'issues', [ISSUE, WAITING])
+    page.goto(f'{BASE}/#/janitor')
+    expect(page.locator('.group-title strong')).to_have_text(['Fouten', 'Security', 'Wacht op extern'])
+    expect(page.locator('.issue .number')).to_have_text(['#12', '#13'])
+    expect(page.locator('.issue .status').nth(1)).not_to_have_class(re.compile(r'\bwaiting\b'))
+
+
+def test_without_waiting_issues_there_is_no_waiting_group(page: Page, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(HOME, 'issues', [ISSUE])
+    page.goto(f'{BASE}/#/janitor')
+    expect(page.locator('.group-title strong')).to_have_text(['Fouten', 'Security'])
+
+
 def test_a_project_without_issue_has_no_tab_issue(page: Page) -> None:
     page.goto(f'{BASE}/#/p/p1/claude/0')
     expect(page.locator('.tabs .tab')).to_have_text(TABS)

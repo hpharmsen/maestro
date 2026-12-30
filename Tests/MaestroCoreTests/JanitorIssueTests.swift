@@ -17,9 +17,9 @@ private let listJSON = """
   "severity": "high", "finding_path": "/tmp/proj/ander/instellingen.py"}]
 """
 
-private func issue(_ id: String, source: String = "justlog", updated: String = "2026-01-01T10:00:00",
-                   subject: String = "", severity: String = "") -> JanitorIssue {
-    JanitorIssue(id: id, project: "voorbeeld", source: source, status: "open", updated: updated, subject: subject,
+private func issue(_ id: String, source: String = "justlog", status: String = "open",
+                   updated: String = "2026-01-01T10:00:00", subject: String = "", severity: String = "") -> JanitorIssue {
+    JanitorIssue(id: id, project: "voorbeeld", source: source, status: status, updated: updated, subject: subject,
                  severity: severity)
 }
 
@@ -86,10 +86,38 @@ func outputThatIsNoListOfIssuesThrows(output: String) {
     #expect(groups.errors.map(\.id) == ["2", "0099", "100", "vreemd"])
 }
 
-@Test func noIssuesGiveTwoEmptyGroups() {
+@Test func noIssuesGiveThreeEmptyGroups() {
     let groups = JanitorIssue.groups([])
     #expect(groups.errors.isEmpty)
     #expect(groups.security.isEmpty)
+    #expect(groups.waiting.isEmpty)
+}
+
+@Test func waitingExternalGoesToItsOwnGroupWhateverTheSource() {
+    let groups = JanitorIssue.groups([
+        issue("5", source: "security", status: "waiting-external"), issue("1"), issue("2", source: "security"),
+        issue("3", status: "waiting-external"), issue("4", status: "awaiting-user"),
+    ])
+    #expect(groups.errors.map(\.id) == ["1", "4"])
+    #expect(groups.security.map(\.id) == ["2"])
+    #expect(groups.waiting.map(\.id) == ["3", "5"])
+}
+
+// MARK: - The mark of the Janitor tile
+
+@Test func onlyWaitingIssuesNeedNoAttention() {
+    #expect(!JanitorIssue.needsAttention([issue("1", status: "waiting-external"),
+                                          issue("2", source: "security", status: "waiting-external")]))
+}
+
+@Test func noListOrAnEmptyListNeedsNoAttention() {
+    #expect(!JanitorIssue.needsAttention(nil))
+    #expect(!JanitorIssue.needsAttention([]))
+}
+
+@Test(arguments: ["open", "awaiting-user", "", "onbekend"])
+func anyOtherStatusNextToWaitingNeedsAttention(status: String) {
+    #expect(JanitorIssue.needsAttention([issue("1", status: "waiting-external"), issue("2", status: status)]))
 }
 
 // MARK: - Last updated

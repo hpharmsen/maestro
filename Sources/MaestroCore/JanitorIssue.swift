@@ -48,6 +48,14 @@ public struct JanitorIssue: Codable, Equatable, Sendable, Identifiable {
     /// Whether the issue belongs in the group 'Security'; every other source belongs in 'Fouten'.
     public var isSecurity: Bool { source == "security" }
 
+    /// Whether the issue waits on an outside party, such as a patch of a library; HP can do nothing with it now.
+    public var isWaitingExternal: Bool { status == "waiting-external" }
+
+    /// Whether the Janitor tile gets its colour: an issue that waits on an outside party does not count.
+    public static func needsAttention(_ issues: [JanitorIssue]?) -> Bool {
+        issues?.contains { !$0.isWaitingExternal } ?? false
+    }
+
     /// The name after the number on the Janitor page: for a finding the last two parts of its path, else the project.
     public var place: String {
         isSecurity && !findingPath.isEmpty ? findingPath.split(separator: "/").suffix(2).joined(separator: "/") : project
@@ -75,10 +83,13 @@ public struct JanitorIssue: Codable, Equatable, Sendable, Identifiable {
         return date.formatted(Date.FormatStyle(locale: Locale(identifier: "nl_NL")).day().month(.abbreviated))
     }
 
-    /// The two groups of the list, each with the lowest number first.
-    public static func groups(_ issues: [JanitorIssue]) -> (errors: [JanitorIssue], security: [JanitorIssue]) {
+    /// The three groups of the list, each with the lowest number first; an issue that waits on an outside party
+    /// goes to `waiting` whatever its source.
+    public static func groups(_ issues: [JanitorIssue])
+        -> (errors: [JanitorIssue], security: [JanitorIssue], waiting: [JanitorIssue]) {
         // The numbers have leading zeros of no fixed length, so they sort as numbers; one that is no number comes last.
         let byNumber = issues.sorted { (Int($0.id) ?? .max, $0.id) < (Int($1.id) ?? .max, $1.id) }
-        return (byNumber.filter { !$0.isSecurity }, byNumber.filter(\.isSecurity))
+        let actionable = byNumber.filter { !$0.isWaitingExternal }
+        return (actionable.filter { !$0.isSecurity }, actionable.filter(\.isSecurity), byNumber.filter(\.isWaitingExternal))
     }
 }

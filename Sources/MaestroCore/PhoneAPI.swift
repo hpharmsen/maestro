@@ -98,11 +98,14 @@ public struct PhoneIssue: Codable, Hashable, Sendable {
     public var action: String
     /// In the group 'Security' of the Janitor page, else in 'Fouten'.
     public var security: Bool
+    /// Waits on an outside party: in the group 'Wacht op extern' at the bottom, and not counted for the icon.
+    public var waiting: Bool
 
     public init(id: String, project: Project.ID?, place: String = "", severity: String = "", status: String = "",
-                updated: String = "", description: String, action: String = "", security: Bool = false) {
+                updated: String = "", description: String, action: String = "", security: Bool = false,
+                waiting: Bool = false) {
         (self.id, self.project, self.place, self.severity, self.status) = (id, project, place, severity, status)
-        (self.updated, self.description, self.action, self.security) = (updated, description, action, security)
+        (self.updated, self.description, self.action, self.security, self.waiting) = (updated, description, action, security, waiting)
     }
 }
 

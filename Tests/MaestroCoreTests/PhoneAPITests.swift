@@ -90,7 +90,8 @@ private let ref = PhonePaneRef(project: UUID(), pane: PaneRef(kind: .shell, inde
     page.running[0].gitDot = .unpushed
     page.issues = [PhoneIssue(id: "00042", project: alpha.id, place: "app/views.py", severity: "high",
                               status: "awaiting-user", updated: "14:05", description: "Een fout",
-                              action: "Kijk ernaar", security: true)]
+                              action: "Kijk ernaar", security: true),
+                   PhoneIssue(id: "00043", project: nil, status: "waiting-external", description: "Wacht", waiting: true)]
     page.commands = [CommandButton(title: "Test", command: "/test")]
     #expect(try roundTrip(page) == page)
 }
