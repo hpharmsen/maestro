@@ -212,6 +212,7 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 .group-title strong { font-size: 17px; }
 .group-title.errors strong { color: var(--red); }
 .group-title.security strong { color: var(--purple); }
+.group-title.external strong { color: var(--muted); }
 /* Like a row on the Janitor page of the Mac; the close button sits over the end of the facts line. */
 .issue { position: relative; border-bottom: 1px solid var(--line); }
 .issue.busy { opacity: 0.5; }

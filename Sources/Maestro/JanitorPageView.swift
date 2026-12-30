@@ -177,6 +177,7 @@ struct JanitorPageView: View {
     private static let red = adaptive(light: "#CF222E", dark: "#FF7B72")
     private static let teal = adaptive(light: "#0F766E", dark: "#35C2B1")
     private static let purple = adaptive(light: "#8250DF", dark: "#A371F7")
+    private static let gray = adaptive(light: "#6E7781", dark: "#9198A1")
     private static let line = Color(nsColor: .separatorColor)
     /// The widest the text of the list gets, so a line stays readable in a wide window.
     private static let readingWidth: CGFloat = 900
@@ -192,6 +193,10 @@ struct JanitorPageView: View {
                     let groups = JanitorIssue.groups(issues)
                     group("Fouten", Self.red, groups.errors, empty: "Geen fouten open")
                     group("Security", Self.purple, groups.security, empty: "Geen security-issues open").padding(.top, 24)
+                    // Issues that wait on an outside party; without them the group is left out.
+                    if !groups.waiting.isEmpty {
+                        group("Wacht op extern", Self.gray, groups.waiting).padding(.top, 24)
+                    }
                 }
             }
             .frame(maxWidth: Self.readingWidth, alignment: .leading)
@@ -218,7 +223,7 @@ struct JanitorPageView: View {
     }
 
     /// One heading with the number of issues behind it and its rows, or one gray line without issues.
-    private func group(_ title: String, _ color: Color, _ issues: [JanitorIssue], empty: String) -> some View {
+    private func group(_ title: String, _ color: Color, _ issues: [JanitorIssue], empty: String = "") -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(color)
@@ -291,7 +296,7 @@ struct JanitorPageView: View {
                     .truncationMode(.head)
                     .help(issue.findingPath)
                 Spacer(minLength: 12)
-                // 'awaiting-user' waits for HP, so it stands out from 'open'.
+                // 'awaiting-user' waits for HP, so it stands out from 'open'; 'waiting-external' stays gray like 'open'.
                 Text(issue.status)
                     .foregroundStyle(issue.status == "awaiting-user" ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                     .layoutPriority(1)
@@ -335,7 +340,7 @@ struct JanitorPageView: View {
             case "critical": JanitorPageView.red
             case "high": adaptive(light: "#BC4C00", dark: "#F0883E")
             case "medium": adaptive(light: "#9A6700", dark: "#D29922")
-            default: adaptive(light: "#6E7781", dark: "#9198A1")
+            default: JanitorPageView.gray
             }
         }
     }

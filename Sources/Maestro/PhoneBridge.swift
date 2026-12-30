@@ -71,7 +71,7 @@ struct PhonePaneSnapshot: Sendable {
 
     func home() -> PhoneHome {
         let groups = JanitorIssue.groups(janitor.issues ?? [])
-        let issues = (groups.errors + groups.security).map { issue in
+        let issues = (groups.errors + groups.security + groups.waiting).map { issue in
             let summary = janitor.summaries[issue.id]
             let project: Project.ID? = if case .project(let found) = issue.route(in: store.projects) { found.id } else { nil }
             // What the Janitor page shows, with the subject until the summary is made (R155).
@@ -79,7 +79,8 @@ struct PhonePaneSnapshot: Sendable {
                               severity: issue.isSecurity ? issue.severity : "", status: issue.status,
                               updated: issue.updatedText(),
                               description: summary?.description ?? issue.shortDescription,
-                              action: summary?.action ?? "", security: issue.isSecurity)
+                              action: summary?.action ?? "", security: issue.isSecurity,
+                              waiting: issue.isWaitingExternal)
         }
         return PhoneHome(projects: store.projects, status: store.status(of:), waiting: tracker.waitingPanes(),
                          issues: issues, commands: CommandBar.parse(commands.text)) { [self] project in

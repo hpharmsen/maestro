@@ -104,25 +104,36 @@ private final class SummaryStub: @unchecked Sendable {
 // MARK: - The answer of the model
 
 @Test func answerWithBothFieldsIsASummaryForTheUpdatedOfTheIssue() {
-    let summary = JanitorSummary.parse(goodAnswer, updated: "2026-01-02T10:00:00")
+    let summary = JanitorSummary.parse(goodAnswer, for: issue)
     #expect(summary == JanitorSummary(description: "HttpError 402 bij het ophalen van de koersen (3x).",
                                       action: "Vul het tegoed aan.", updated: "2026-01-02T10:00:00"))
 }
 
 @Test(arguments: ["```json\n\(goodAnswer)\n```", "Hier is het antwoord:\n\(goodAnswer)\nSucces ermee."])
 func answerInACodeBlockOrBetweenTextIsRead(answer: String) {
-    #expect(JanitorSummary.parse(answer, updated: "")?.action == "Vul het tegoed aan.")
+    #expect(JanitorSummary.parse(answer, for: issue)?.action == "Vul het tegoed aan.")
 }
 
 @Test func emptyActionIsAllowed() {
-    let summary = JanitorSummary.parse(#"{"omschrijving": " Verlopen certificaat. ", "actie": ""}"#, updated: "")
-    #expect(summary == JanitorSummary(description: "Verlopen certificaat.", action: "", updated: ""))
+    let summary = JanitorSummary.parse(#"{"omschrijving": " Verlopen certificaat. ", "actie": ""}"#, for: issue)
+    #expect(summary == JanitorSummary(description: "Verlopen certificaat.", action: "", updated: issue.updated))
+}
+
+@Test(arguments: [goodAnswer, #"{"omschrijving": "Kwetsbare versie van een library.", "actie": ""}"#])
+func aWaitingIssueGetsNoTaskForHP(answer: String) {
+    var waiting = issue
+    waiting.status = "waiting-external"
+    #expect(JanitorSummary.parse(answer, for: waiting)?.action == JanitorSummary.waitingAction)
+}
+
+@Test func theInstructionSaysAWaitingIssueNeedsNothingFromHP() {
+    #expect(JanitorSummary.instruction.contains("waiting-external"))
 }
 
 @Test(arguments: ["", "Het issue gaat over de koersen.", #"{"omschrijving": "  ", "actie": "Sluit het issue."}"#,
                   #"{"actie": "Sluit het issue."}"#, #"["omschrijving"]"#, "} omgekeerd {"])
 func answerWithoutJSONOrDescriptionFails(answer: String) {
-    #expect(JanitorSummary.parse(answer, updated: "") == nil)
+    #expect(JanitorSummary.parse(answer, for: issue) == nil)
 }
 
 // MARK: - The input for the model

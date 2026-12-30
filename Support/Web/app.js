@@ -266,13 +266,14 @@ function renderHome() {
   const inactive = home.inactive.map(project => el('button', { className: 'row text', type: 'button', onclick: () => start(project.id) },
     el('span', { className: 'name', text: project.name }),
     starting.has(project.id) ? el('span', { className: 'note', text: starting.get(project.id) }) : null));
+  const actionable = home.issues.filter(issue => !issue.waiting).length;
   page = null;
   show(heading('Maestro'),
-    // The broom of the Janitor tile on the Mac: grey while nothing is open.
+    // The broom of the Janitor tile on the Mac: grey while nothing is open but issues that wait on an outside party.
     el('a', { className: 'row janitor', href: '#/janitor' },
-      el('img', { className: `icon${home.issues.length ? '' : ' idle'}`, alt: '', src: 'janitor.svg' }),
-      el('span', { className: `name${home.issues.length ? '' : ' muted'}`, text: 'Janitor' }),
-      el('span', { className: 'count', text: String(home.issues.length) })),
+      el('img', { className: `icon${actionable ? '' : ' idle'}`, alt: '', src: 'janitor.svg' }),
+      el('span', { className: `name${actionable ? '' : ' muted'}`, text: 'Janitor' }),
+      el('span', { className: 'count', text: String(actionable) })),
     waiting.length ? el('h2', { text: 'Wacht op jou' }) : null, ...waiting,
     running.length ? el('h2', { text: 'Claude draait' }) : null, ...running,
     active.length ? el('h2', { text: 'Actief' }) : null, ...active,
@@ -875,14 +876,15 @@ if (canPush) {
 const opening = new Set(); // issues that are being opened or closed
 
 function renderJanitor() {
-  // Two groups like the Janitor page on the Mac; 'security' is read when the Mac sends it.
-  const errors = home.issues.filter(issue => !issue.security);
-  const security = home.issues.filter(issue => issue.security);
+  // The groups of the Janitor page on the Mac; one that waits on an outside party goes to the last, whatever its source.
+  const actionable = home.issues.filter(issue => !issue.waiting);
+  const waiting = home.issues.filter(issue => issue.waiting);
   page = null;
   show(heading('Janitor', '#/'),
     home.issues.length ? null : el('p', { className: 'muted', text: 'Er staat niets open.' }),
-    ...group('Fouten', 'errors', errors, 'Geen fouten open'),
-    ...group('Security', 'security', security, 'Geen security-issues open'));
+    ...group('Fouten', 'errors', actionable.filter(issue => !issue.security), 'Geen fouten open'),
+    ...group('Security', 'security', actionable.filter(issue => issue.security), 'Geen security-issues open'),
+    ...(waiting.length ? group('Wacht op extern', 'external', waiting) : []));
 }
 
 function group(title, kind, issues, empty) {
